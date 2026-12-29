@@ -1,0 +1,128 @@
+<div align="center">
+
+<img src="icon.png" width="128" alt="Іконка TinyASR Desktop">
+
+# TinyASR Desktop
+
+**Офлайн-диктування для macOS. Затиснув клавішу, сказав, відпустив, і текст надруковано.**
+
+[![Реліз](https://img.shields.io/github/v/release/rmay1er/tinyasr-desktop?color=0A84FF&label=реліз)](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
+![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple)
+![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-only-555555)
+![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
+[![Ліцензія: GPL v3](https://img.shields.io/badge/License-GPLv3-blue)](LICENSE)
+
+[English](README.md) · [Русский](README.ru.md) · **Українська**
+
+<img src="docs/hero.jpg" width="100%" alt="TinyASR Desktop на MacBook">
+
+</div>
+
+Неофіційний десктопний застосунок для [TinyASR](https://github.com/dkaraush/tinyasr).
+Мовлення розпізнається на твоєму Mac: аудіо нікуди не надсилається, обліковий запис не потрібен.
+
+<p align="center"><img src="docs/demo.gif" width="736" alt="Диктування в TextEdit через TinyASR Desktop"></p>
+
+## Можливості
+
+- **Диктування за клавішею** в будь-якому застосунку. За замовчуванням правий ⌘, можна призначити поєднання модифікаторів.
+- **Три режими:** вставка після відпускання · чернетка під час мовлення · друк по словах.
+- **Мови:** українська, англійська, російська.
+- **CLI** для розшифрування аудіофайлів, зручно для AI-агентів.
+- **Тихі оновлення** з релізів GitHub.
+
+Інтерфейс залежить від мови системи: російський або англійський.
+
+## Швидке встановлення
+
+macOS 13 або новіша на Apple Silicon. Одна команда в Терміналі:
+
+```bash
+curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh | sh
+```
+
+Потім дозволь доступ до **мікрофона** та **універсального доступу**, коли застосунок попросить.
+
+## Встановлення вручну
+
+Застосунок не нотаризований Apple, тому macOS блокує файли, завантажені браузером
+("Apple could not verify…"). Зніми карантинну позначку перед відкриттям.
+
+1. Завантаж `.dmg` з [Releases](https://github.com/rmay1er/tinyasr-desktop/releases/latest) і виконай:
+
+   ```bash
+   xattr -d com.apple.quarantine ~/Downloads/tinyasr-desktop-*.dmg
+   ```
+
+2. Відкрий `.dmg` і перетягни застосунок у **Applications**.
+3. Якщо macOS все одно блокує застосунок, виконай:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/TinyASR Desktop.app"
+   ```
+
+4. Відкрий застосунок і дозволь **мікрофон** та **універсальний доступ** (потрібен, щоб стежити за клавішею запису та вставляти текст).
+
+Застосунок живе в рядку меню. Натисни на його значок, щоб вибрати режим, мову та клавіші.
+
+<sub>Видалення (налаштування залишаються): <code>curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh &#124; sh -s -- --uninstall</code></sub>
+
+## CLI
+
+Під час запуску застосунок створює команду `tinyasr`:
+
+```bash
+tinyasr transcribe voice.m4a
+tinyasr transcribe interview.mp3 --lang uk --json
+cat note.wav | tinyasr transcribe -
+```
+
+Вона працює без запущеного застосунку та без мережі, тож її можуть викликати агенти
+на кшталт Claude Code чи Codex. Формати та коди виходу: `tinyasr transcribe --help`.
+
+Посилання створюється в першій теці, доступній для запису без пароля: `/opt/homebrew/bin`,
+`/usr/local/bin`, інакше `~/.local/bin` (за потреби додай її в `PATH`).
+Чужий наявний `tinyasr` ніколи не перезаписується.
+
+## Приватність
+
+Розпізнавання повністю локальне. Єдині мережеві запити: перевірка оновлень на GitHub,
+під час запуску та кожні 6 годин. Нова версія застосовується з наступного запуску.
+
+Налаштування зберігаються в `~/Library/Application Support/tinyasr-desktop/`.
+
+## Обмеження
+
+- Після вставки в буфер обміну повертається лише текст.
+- У поєднанні для запису можна використовувати тільки ⌘ ⇧ ⌥ ⌃ fn та F1–F20.
+- CLI читає файл у пам'ять повністю, тому дуже довгі записи потребують багато пам'яті.
+
+## Плани
+
+- [ ] CLI для Windows та Linux
+- [ ] Десктопний застосунок для Windows
+- [ ] Десктопний застосунок для Linux (спочатку X11; Wayland обмежує глобальні клавіші та друк в інші застосунки)
+
+Зараз застосунок працює тільки на macOS.
+
+## Збірка з вихідного коду
+
+Потрібні Go 1.27+, Rust (`cargo`), `git` та Xcode Command Line Tools.
+
+```bash
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.18
+./engine/build.sh   # збирає рушій і завантажує моделі
+mygo build          # build/darwin-arm64/TinyASR Desktop.app
+```
+
+Без `-sign` застосунок підписується ad hoc, і macOS після кожної перезбірки знову просить дозволи.
+Якщо публікуєш форк, заміни `updates` у `mygo.json` на свій репозиторій і ключ.
+
+## Ліцензія
+
+[GPL-3.0](LICENSE) © 2026 Ruslan
+
+<sub>Створено на <a href="https://github.com/egoist/mygo">MyGo</a> ·
+розпізнавання мовлення: <a href="https://github.com/dkaraush/tinyasr">TinyASR</a> ·
+визначення голосу: <a href="https://github.com/snakers4/silero-vad">Silero VAD</a> ·
+<a href="THIRD_PARTY_LICENSES">ліцензії сторонніх бібліотек</a></sub>

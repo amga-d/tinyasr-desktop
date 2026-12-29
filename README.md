@@ -12,7 +12,7 @@
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue)](LICENSE)
 
-**English** · [Русский](README.ru.md)
+**English** · [Русский](README.ru.md) · [Українська](README.uk.md)
 
 <img src="docs/hero.jpg" width="100%" alt="TinyASR Desktop on a MacBook">
 
