@@ -150,7 +150,8 @@ var (
 	keycap = s.Of(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(2),
 		s.Padding(5), s.Radius(6), s.Background(s.RGBA(127, 127, 127, 0.18)),
 		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong))
-	side = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
+	side    = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
+	version = s.Of(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 )
 
 // iconBtn — кнопка из одного значка; name читает VoiceOver.
@@ -289,6 +290,9 @@ func (a *app) panelView() {
 					iconBtn(copyIcon, "Копировать", func() { mygo.Clipboard.WriteText(p.last.Peek()) })
 				})
 			})
+		})
+		ui.Row().Style(s.Justify(s.End)).Children(func() {
+			ui.Text("TinyASR Desktop " + mygo.App.Version()).Style(version)
 		})
 	})
 }
