@@ -43,15 +43,23 @@ Then allow **Microphone** and **Accessibility** when the app asks.
 
 ## Manual install
 
-1. Download the `.dmg` from [Releases](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
-   and drag the app into **Applications**.
-2. The app is not notarized by Apple, so remove the quarantine flag once:
+The app is not notarized by Apple, so macOS blocks files downloaded with a browser
+("Apple could not verify…"). Remove the quarantine flag before opening them.
+
+1. Download the `.dmg` from [Releases](https://github.com/rmay1er/tinyasr-desktop/releases/latest), then run:
+
+   ```bash
+   xattr -d com.apple.quarantine ~/Downloads/tinyasr-desktop-*.dmg
+   ```
+
+2. Open the `.dmg` and drag the app into **Applications**.
+3. If macOS still blocks the app, run:
 
    ```bash
    xattr -dr com.apple.quarantine "/Applications/TinyASR Desktop.app"
    ```
 
-3. Open the app and allow **Microphone** and **Accessibility** (used to watch the record key and to paste).
+4. Open the app and allow **Microphone** and **Accessibility** (used to watch the record key and to paste).
 
 The app lives in the menu bar. Click its icon to choose the mode, language and keys.
 

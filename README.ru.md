@@ -43,15 +43,23 @@ curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/i
 
 ## Установка вручную
 
-1. Скачай `.dmg` из [релизов](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
-   и перетащи приложение в **Программы**.
-2. Приложение не нотаризовано Apple, поэтому один раз сними карантин:
+Приложение не нотаризовано Apple, поэтому macOS блокирует файлы, скачанные браузером
+(«Apple could not verify…»). Перед открытием сними метку карантина.
+
+1. Скачай `.dmg` из [релизов](https://github.com/rmay1er/tinyasr-desktop/releases/latest) и выполни:
+
+   ```bash
+   xattr -d com.apple.quarantine ~/Downloads/tinyasr-desktop-*.dmg
+   ```
+
+2. Открой `.dmg` и перетащи приложение в **Программы**.
+3. Если macOS всё равно блокирует приложение, выполни:
 
    ```bash
    xattr -dr com.apple.quarantine "/Applications/TinyASR Desktop.app"
    ```
 
-3. Запусти и разреши **Микрофон** и **Универсальный доступ** (чтобы следить за клавишей и вставлять текст).
+4. Запусти и разреши **Микрофон** и **Универсальный доступ** (чтобы следить за клавишей и вставлять текст).
 
 Приложение живёт в строке меню. Режим, язык и клавиши — по клику на значок.
 
