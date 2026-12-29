@@ -78,12 +78,14 @@ type panel struct {
 	last      *ui.Signal[string]
 	trigger   *ui.Signal[string] // Linux: сочетание, назначенное системой
 	paste     *ui.Signal[string] // Linux: чем вставлять
+	glass     *ui.Signal[bool]   // Linux: фон за окном размыт
 
 	update   *ui.Signal[string] // версия, которая скачана и ждёт перезапуска
 	note     *ui.Signal[string] // ответ на проверку обновлений вместо версии
 	checking bool
 	captured time.Time // когда закончилось назначение клавиши
 	opened   int       // сколько раз открывали панель
+	menuOpen bool      // открыто меню выбора: фокус у него, а не у панели
 }
 
 func newPanel(cfg config.Config) *panel {
@@ -102,6 +104,7 @@ func newPanel(cfg config.Config) *panel {
 		last:      ui.NewSignal(""),
 		trigger:   ui.NewSignal(""),
 		paste:     ui.NewSignal(cfg.Paste),
+		glass:     ui.NewSignal(false),
 		update:    ui.NewSignal(""),
 		note:      ui.NewSignal(""),
 	}
@@ -192,7 +195,12 @@ func (a *app) choice(name string, value *ui.Signal[string], codes []string, name
 		}
 		menu, win := mygo.NewMenu(items), p.win
 		// Popup ждёт закрытия меню, поэтому не из обработчика клика.
-		go mygo.RunOnMain(func() { menu.Popup(win) })
+		go mygo.RunOnMain(func() {
+			p.menuOpen = true
+			menu.Popup(win)
+			p.menuOpen = false
+			a.menuClosed()
+		})
 	}
 	ui.ButtonBase().Label(name).Style(picker).OnClick(click).Children(func() {
 		ui.Text(func() string { return names[value.Get()] })
@@ -252,7 +260,7 @@ func (a *app) panelView() {
 		if vibrant.Get() {
 			return box
 		}
-		return s.Of(box, panelBackground())
+		return s.Of(box, p.background())
 	})).Children(func() {
 		p.header()
 		ui.Segmented(p.mode, modeNames()...).

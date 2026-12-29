@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
 	"os/exec"
 	"path/filepath"
@@ -110,14 +111,27 @@ func (a *app) newPanelWindow() *mygo.Window {
 // fitPanel: поп-овер сам принимает размер содержимого.
 func (a *app) fitPanel(ui.Element) {}
 
+// menuClosed: поп-овер сам следит за фокусом.
+func (a *app) menuClosed() {}
+
 // panelTheme: на macOS тема системная.
 func panelTheme(*ui.Context) {}
 
-// panelBackground — фон, если система не рисует стекло.
-func panelBackground() s.Attr { return s.Background(s.Palette.Surface) }
+// background — фон, если система не рисует стекло.
+func (p *panel) background() s.Attr { return s.Background(s.Palette.Surface) }
 
 // keysLabel — сочетание одной строкой.
 func (p *panel) keysLabel() string { return hotkey.Label(p.keys.Get()) }
+
+// shellLink и shellState нужны только GNOME.
+type shellLink struct{}
+
+func (a *app) shellState(trayState) {}
+
+// platformCommands — команды, которые есть только в этой системе.
+var platformCommands map[string]func(args []string, stdout io.Writer) error
+
+const platformHelp = ""
 
 func (a *app) cancelCapture() { a.keys.CancelCapture() }
 

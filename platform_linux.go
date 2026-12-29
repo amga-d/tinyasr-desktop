@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
 	"math"
 	"os"
@@ -112,6 +113,9 @@ func (a *app) setupTray() {
 		{Type: mygo.MenuItemSeparator},
 		{Label: i18n.T("Выход", "Quit"), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	}))
+	if err := a.serveShell(); err != nil {
+		log.Print("связь с GNOME Shell: ", err)
+	}
 }
 
 // insert вставляет распознанный текст в активное поле.
@@ -154,8 +158,25 @@ func (a *app) newPanelWindow() *mygo.Window {
 		Content:     ui.View(a.panelView),
 	})
 	// Щелчок мимо закрывает панель, как меню.
-	win.OnBlur(func() { win.Close() })
+	win.OnBlur(func() {
+		if !a.panel.menuOpen {
+			win.Close()
+		}
+	})
 	return win
+}
+
+// menuClosed закрывает панель, если меню закрыли щелчком по другому окну:
+// при выборе пункта фокус возвращается к панели.
+func (a *app) menuClosed() {
+	win := a.panel.win
+	time.AfterFunc(300*time.Millisecond, func() {
+		mygo.RunOnMain(func() {
+			if win != nil && win == a.panel.win && !a.panel.menuOpen && !win.IsFocused() {
+				win.Close()
+			}
+		})
+	})
 }
 
 // fitPanel подгоняет высоту окна под содержимое: сами это умеют только поп-оверы.
@@ -174,11 +195,20 @@ func (a *app) fitPanel(content ui.Element) {
 // panelTheme: тёмное стекло с голубым акцентом, как на macOS, а не цвета рабочего стола.
 func panelTheme(c *ui.Context) { c.SetTheme(ui.DarkTheme().WithAccent(s.RGB(10, 132, 255))) }
 
-// panelBackground — полупрозрачная карточка. Размыть то, что за окном, GNOME
-// приложениям не даёт, поэтому она плотнее настоящего стекла.
-func panelBackground() s.Attr {
-	return s.Of(s.Background(s.RGBA(18, 30, 52, 0.88)), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)))
+// background — полупрозрачная карточка. Размыть то, что за окном, GNOME
+// приложениям не даёт: без дополнения она плотнее, чтобы текст читался.
+func (p *panel) background() s.Attr {
+	color := s.RGBA(18, 30, 52, 0.88)
+	if p.glass.Get() {
+		color = s.RGBA(18, 30, 52, 0.62)
+	}
+	return s.Of(s.Background(color), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)))
 }
+
+// platformCommands — команды, которые есть только в этой системе.
+var platformCommands = map[string]func(args []string, stdout io.Writer) error{"gnome-extension": extensionCommand}
+
+const platformHelp = "  gnome-extension   Add a button to the GNOME top bar\n"
 
 // keysLabel — сочетание, как его называет система.
 func (p *panel) keysLabel() string { return triggerLabel(p.trigger.Get()) }

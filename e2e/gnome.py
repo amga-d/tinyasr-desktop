@@ -6,7 +6,10 @@ the desktop you are using is not touched. Holds the record keys, plays a speech
 sample into the microphone and checks that the text lands in a text editor.
 
     ./engine/build.sh && mygo build -platform linux/amd64
-    python3 e2e/gnome.py [--keep DIR]     # DIR gets the logs and screenshots
+    python3 e2e/gnome.py [--keep DIR] [--extension]
+
+DIR gets the logs and screenshots. --extension tests the top bar button of the
+GNOME extension instead of dictation.
 
 Needs gnome-shell, xdg-desktop-portal-gnome, gnome-text-editor, wl-clipboard,
 pipewire, wireplumber, python3-gi and gir1.2-vte-2.91. Uses about 1 GB of memory.
@@ -45,7 +48,8 @@ def outside():
     env["DBUS_SYSTEM_BUS_ADDRESS"] = "unix:path=" + system
     system_bus = subprocess.Popen(["dbus-daemon", "--nofork", "--config-file=" + os.path.join(tmp, "system.conf")])
     log = open(os.path.join(out, "session.log"), "w")
-    p = subprocess.Popen(["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside"],
+    p = subprocess.Popen(["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside",
+                          *(["--extension"] if "--extension" in sys.argv else [])],
                          env=env, start_new_session=True, stderr=log)
     try:
         code = p.wait(timeout=170)
@@ -136,6 +140,11 @@ def inside():
                    check=True, capture_output=True)
     subprocess.run(["pactl", "set-default-source", "mic"], check=True)
 
+    extension = "--extension" in sys.argv
+    if extension:
+        subprocess.run([APP, "gnome-extension", "install"], check=True)
+        picture = "file://" + os.path.join(ROOT, "docs/hero.jpg")
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", picture], check=True)
     spawn("shell", "gnome-shell", "--headless", "--unsafe-mode", "--wayland-display", "tasr-e2e",
           "--virtual-monitor", "1280x800")
     wait("GNOME Shell", lambda: shell("Main.layoutManager._startingUp") == "false", 60)
@@ -191,6 +200,62 @@ def inside():
     with open(config + "/config.json", "w") as f:
         f.write('{"lang": "en", "mode": "preview"}')
     spawn("app", APP)
+    def panel_shown():
+        return shell("global.get_window_actors().filter(a => a.visible && a.meta_window.get_title() === "
+                     "'TinyASR Desktop').length") != "0"
+
+    def mouse(x, y):
+        """Clicks at a point of the screen."""
+        # By way of the bottom left corner: the top one opens the overview.
+        for dx, dy in ((0, 5000), (-5000, 0), (x, y - 799)):
+            call(mutter, seat, mutter + ".Session", "NotifyPointerMotionRelative", "(dd)", (dx, dy))
+            time.sleep(0.1)
+        for down in (True, False):
+            call(mutter, seat, mutter + ".Session", "NotifyPointerButton", "(ib)", (272, down))
+            time.sleep(0.05)
+
+    def top_bar():
+        button = "Main.panel.statusArea['tinyasr-desktop@rmay1er.github.io']"
+        frame = ("(w => { const r = w.meta_window.get_frame_rect(); return [r.x, r.y, r.width, r.height]; })"
+                 "(global.get_window_actors().find(a => a.meta_window.get_title() === 'TinyASR Desktop'))")
+        wait("the button in the top bar", lambda: shell(f"!!{button}") == "true", 10)
+        import json
+        x, y = json.loads(shell(f"(() => {{ const [x, y] = {button}.get_transformed_position(); "
+                                f"return [x + {button}.width / 2, y + {button}.height / 2]; }})()"))
+        spawn("editor", "gnome-text-editor", "--new-window")
+        wait("the editor", lambda: "text" in focused().lower())
+        mouse(x, y)
+        wait("the panel", panel_shown, 5)
+        time.sleep(1)
+        shot("glass")
+        left, top, width, height = json.loads(shell(frame))
+        print("      button at", (x, y), "panel at", (left, top, width, height))
+        if not (left <= x <= left + width and 0 < top - 32 < 20):
+            fail("the panel is not under its button")
+        step("one click opens the panel under the button")
+        mouse(left + width - 50, top + 137)
+        time.sleep(1)
+        shot("menu")
+        if not panel_shown():
+            fail("the panel closed as its menu opened")
+        mouse(left + 329, top + 218)  # the last language
+        time.sleep(1)
+        if not panel_shown():
+            fail("the panel closed after a choice in its menu")
+        lang = json.load(open(config + "/config.json"))["lang"]
+        shot("chosen")
+        if lang != "uk":
+            fail("the language was not changed")
+        step(f"the language menu works: {lang}")
+        mouse(x, y)
+        wait("the panel to close", lambda: not panel_shown(), 5)
+        mouse(x, y)
+        wait("the panel to open again", panel_shown, 5)
+        time.sleep(0.5)
+        mouse(300, 400)
+        wait("a click elsewhere to close the panel", lambda: not panel_shown(), 5)
+        step("clicks on the button and elsewhere close it")
+
     # The questions a user answers on the first run.
     PORTAL, SHORTCUTS = "xdg-desktop-portal-gnome", "gnome-control-center-global-shortcuts-provider"
 
@@ -229,6 +294,10 @@ def inside():
     tap(ESC)
     wait("the panel to close on Esc", lambda: "tinyasr" not in focused().lower(), 5)
 
+    if extension:
+        top_bar()
+        step("PASS")
+        return
     spawn("editor", "gnome-text-editor", "--new-window")
     wait("the editor", lambda: "text" in focused().lower().split("|")[0])
     time.sleep(1)

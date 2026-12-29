@@ -31,6 +31,8 @@ type app struct {
 
 	soundStart, soundStop string
 
+	shell shellLink
+
 	panel *panel
 }
 
@@ -137,5 +139,6 @@ func (a *app) status(state trayState, message string) {
 			log.Print(err)
 		}
 		a.panel.message.Set(message)
+		a.shellState(state)
 	})
 }

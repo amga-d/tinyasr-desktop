@@ -97,13 +97,39 @@ Settings are stored in `~/Library/Application Support/tinyasr-desktop/`.
 - A record shortcut can use ⌘ ⇧ ⌥ ⌃ fn and F1–F20 only.
 - The CLI reads the whole file into memory, so very long recordings need a lot of it.
 
+## Linux
+
+For GNOME 48+ on Wayland. KDE Plasma 6 has the same system interfaces but is not tested yet.
+There is no Linux release yet: [build it from source](#build-from-source), then install it without root:
+
+```bash
+sh build/linux-amd64/install.sh
+```
+
+On the first run the system asks two questions:
+
+1. **Remote Desktop:** turn on "Allow Remote Interaction" and press **Share**. This lets the app press the paste keys.
+2. **Keyboard shortcuts:** press **Add**, or choose other keys first. The default is Super+Alt+Space.
+
+GNOME lets only extensions react to one click in the top bar and blur what is behind a window.
+To open the panel that way, run this, then log out and back in:
+
+```bash
+tinyasr gnome-extension install
+```
+
+What differs from macOS:
+
+- There is no "By word" mode: Wayland would mix the typed text with the record keys you hold.
+- The wave shows at the bottom of the screen, as apps cannot see where the text cursor is.
+- Terminals get Ctrl+Shift+V, other apps Ctrl+V. If your terminal is not recognized, set **Paste with** in the panel.
+- The CLI needs `ffmpeg`. Settings are stored in `~/.config/tinyasr-desktop/`.
+
 ## Roadmap
 
-- [ ] CLI for Windows and Linux
+- [ ] CLI for Windows
 - [ ] Desktop app for Windows
-- [ ] Desktop app for Linux (X11 first; Wayland restricts global keys and typing into other apps)
-
-Today the app runs on macOS only.
+- [ ] Linux: releases, KDE Plasma, X11
 
 ## Build from source
 
@@ -114,6 +140,9 @@ go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.18
 ./engine/build.sh   # builds the engine and downloads the models
 mygo build          # build/darwin-arm64/TinyASR Desktop.app
 ```
+
+On Linux you need Go, Rust, `git` and a C compiler; the result is in `build/linux-amd64/`.
+Tests: `go test ./...`, and `./e2e/run.sh` for the whole app in a separate headless GNOME session.
 
 Without `-sign` the app is signed ad hoc, and macOS asks for permissions again after each rebuild.
 If you publish a fork, change `updates` in `mygo.json` to your own repository and key.

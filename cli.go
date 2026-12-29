@@ -51,11 +51,11 @@ Usage:
 
 Commands:
   transcribe   Turn an audio file into text
-
+%[3]s
 Examples:
   %[1]s transcribe --help
   %[1]s transcribe meeting.m4a --lang en
-`, cliName(), computer)
+`, cliName(), computer, platformHelp)
 }
 
 func transcribeHelp() string {
@@ -92,6 +92,10 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "transcribe":
 		err = transcribeCommand(args[1:], stdin, stdout)
 	default:
+		if run, ok := platformCommands[args[0]]; ok {
+			err = run(args[1:], stdout)
+			break
+		}
 		err = usageError{fmt.Sprintf("unknown command %q.\n  %s transcribe <file> --lang ru", args[0], cliName())}
 	}
 	if err == nil {
