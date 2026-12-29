@@ -48,6 +48,9 @@ func (a *app) run() {
 		case mode := <-a.modes:
 			a.cfg.Mode = mode
 			a.save()
+		case keys := <-a.pastes:
+			a.cfg.Paste = keys
+			a.save()
 		case e := <-a.keys.Events:
 			switch {
 			case e.Kind == hotkey.Down && cur == nil:
@@ -133,6 +136,7 @@ func (a *app) finish(t *take) {
 		a.abort(t)
 		return
 	}
+	released := time.Now()
 	a.status(stateIdle, "")
 	if err := t.rec.Stop(); err != nil {
 		log.Print(err)
@@ -154,7 +158,7 @@ func (a *app) finish(t *take) {
 	}
 	// В режиме «по словам» текст уже в поле.
 	if t.mode != config.ModeWords && text != "" {
-		if err := paste.Text(text); err != nil {
+		if err := a.insert(text, released); err != nil {
 			a.fail(err)
 			return
 		}

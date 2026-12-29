@@ -5,7 +5,6 @@ import (
 	"log"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"tinyasr-desktop/internal/caret"
 	"tinyasr-desktop/internal/i18n"
 )
 
@@ -25,15 +23,18 @@ var (
 	stopWAV []byte
 )
 
-// writeSound кладёт звук в папку данных: afplay играет только файлы.
+// writeSound кладёт звук в папку данных: проигрыватели играют только файлы.
 func writeSound(dir, name string, data []byte) (string, error) {
 	path := filepath.Join(dir, name)
 	return path, os.WriteFile(path, data, 0o600)
 }
 
 func play(path string) {
-	cmd := exec.Command("afplay", path)
-	if err := cmd.Start(); err != nil {
+	cmd, err := playCommand(path)
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
 		log.Print(err)
 		return
 	}
@@ -83,26 +84,14 @@ func newOverlay() *overlay {
 	return o
 }
 
-// show ставит поп-овер над текстовым курсором, а если его не видно — у мыши.
+// show показывает поп-овер.
 // level возвращает громкость микрофона от 0 до 1; live оставляет место под текст.
 func (o *overlay) show(level func() float32, live bool) {
 	width := pillW + 2*margin
 	if live {
 		width = livePillW + 2*margin
 	}
-	var x, top, bottom int
-	if r, ok := caret.Find(); ok {
-		x, top, bottom = int(r.X), int(r.Y), int(r.Y+r.H)
-	} else {
-		p := mygo.Screen.CursorScreenPoint()
-		x, top, bottom = p.X, p.Y, p.Y+16
-	}
-	area := mygo.Screen.DisplayNearestPoint(mygo.Point{X: x, Y: top}).WorkArea
-	y := top - overlayH - overlayGap
-	if y < area.Y {
-		y = bottom + overlayGap
-	}
-	x = max(area.X, min(x-margin, area.X+area.Width-width))
+	x, y := overlayPosition(width)
 	mygo.RunOnMain(func() {
 		o.gen++
 		gen := o.gen

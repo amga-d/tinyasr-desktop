@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"tinyasr-desktop/internal/config"
-	"tinyasr-desktop/internal/hotkey"
 	"tinyasr-desktop/internal/i18n"
 )
 
@@ -24,7 +23,6 @@ const (
 )
 
 var (
-	modeCodes = []string{config.ModeNormal, config.ModePreview, config.ModeWords}
 	langCodes = []string{"ru", "en", "uk"}
 	langNames = map[string]string{"ru": "Русский", "en": "English", "uk": "Українська"}
 
@@ -78,6 +76,8 @@ type panel struct {
 	mode      *ui.Signal[int]
 	lang      *ui.Signal[string]
 	last      *ui.Signal[string]
+	trigger   *ui.Signal[string] // Linux: сочетание, назначенное системой
+	paste     *ui.Signal[string] // Linux: чем вставлять
 
 	update   *ui.Signal[string] // версия, которая скачана и ждёт перезапуска
 	note     *ui.Signal[string] // ответ на проверку обновлений вместо версии
@@ -100,6 +100,8 @@ func newPanel(cfg config.Config) *panel {
 		mode:      ui.NewSignal(mode),
 		lang:      ui.NewSignal(cfg.Lang),
 		last:      ui.NewSignal(""),
+		trigger:   ui.NewSignal(""),
+		paste:     ui.NewSignal(cfg.Paste),
 		update:    ui.NewSignal(""),
 		note:      ui.NewSignal(""),
 	}
@@ -125,24 +127,13 @@ func (a *app) togglePanel() {
 		return
 	}
 	p.opened++
-	p.win = mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray:       a.tray,
-		Placement:  mygo.PlacementBottom,
-		Gap:        4,
-		Width:      panelW,
-		Height:     panelH,
-		FitContent: true,
-		Focusable:  true,
-		Shadow:     true,
-		Popover:    true,
-		Content:    ui.View(a.panelView),
-	})
+	p.win = a.newPanelWindow()
 	p.win.OnClosed(func() {
 		p.win = nil
 		// Иначе следующий нажатый модификатор молча стал бы клавишей записи.
 		if p.capturing.Peek() {
 			p.capturing.Set(false)
-			a.keys.CancelCapture()
+			a.cancelCapture()
 		}
 	})
 }
@@ -171,7 +162,7 @@ var (
 		s.Padding(5), s.Radius(6), s.Background(s.RGBA(127, 127, 127, 0.18)),
 		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong))
 	side     = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
-	version  = s.Of(s.Font("Menlo"), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	version  = s.Of(s.Font(monospace), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 	repoLink = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2)), s.TextColor(s.Palette.Text)))
 )
@@ -183,44 +174,19 @@ func iconBtn(icon *ui.SVG, name string, click func()) {
 	})
 }
 
-// shortcut — кнопка с клавишами; по клику назначается новое сочетание.
-func (a *app) shortcut() {
+// choice — выбор из списка. Открывает системное меню: оно стеклянное, как
+// панель, в отличие от выпадающего списка native UI.
+func (a *app) choice(name string, value *ui.Signal[string], codes []string, names map[string]string) {
 	p := a.panel
 	click := func() {
-		p.capturing.Set(true)
-		a.keys.Capture()
-	}
-	ui.ButtonBase().Label(i18n.T("Изменить сочетание", "Change shortcut")).Style(keyRow).OnClick(click).Children(func() {
-		ui.Show(p.capturing.Get, func() {
-			ui.Box().Style(keycap).Children(func() { ui.Text(i18n.T("Нажми…", "Press keys…")).Style(hint) })
-		})
-		ui.Show(func() bool { return !p.capturing.Get() }, func() {
-			ui.For(p.keys, func(code uint16) uint16 { return code }, func(code uint16) {
-				k := hotkey.Info(code)
-				ui.Box().Style(keycap).Children(func() {
-					if k.Side != "" {
-						ui.Text(k.SideName()).Style(side)
-					}
-					ui.Text(k.Symbol).Style(s.FontSize(13))
-				})
-			})
-		})
-	})
-}
-
-// langPicker открывает системное меню: оно стеклянное, как панель,
-// в отличие от выпадающего списка native UI.
-func (a *app) langPicker() {
-	p := a.panel
-	click := func() {
-		items := make([]*mygo.MenuItem, len(langCodes))
-		for i, code := range langCodes {
+		items := make([]*mygo.MenuItem, len(codes))
+		for i, code := range codes {
 			items[i] = &mygo.MenuItem{
-				Label:   langNames[code],
+				Label:   names[code],
 				Type:    mygo.MenuItemRadio,
-				Checked: p.lang.Peek() == code,
+				Checked: value.Peek() == code,
 				Click: func(*mygo.MenuItem, *mygo.Window) {
-					mygo.RunOnMain(func() { p.lang.Set(code) })
+					mygo.RunOnMain(func() { value.Set(code) })
 				},
 			}
 		}
@@ -228,8 +194,8 @@ func (a *app) langPicker() {
 		// Popup ждёт закрытия меню, поэтому не из обработчика клика.
 		go mygo.RunOnMain(func() { menu.Popup(win) })
 	}
-	ui.ButtonBase().Label(i18n.T("Язык", "Language")).Style(picker).OnClick(click).Children(func() {
-		ui.Text(func() string { return langNames[p.lang.Get()] })
+	ui.ButtonBase().Label(name).Style(picker).OnClick(click).Children(func() {
+		ui.Text(func() string { return names[value.Get()] })
 		ui.Icon(downIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 	})
 }
@@ -254,7 +220,7 @@ func (p *panel) header() {
 					if m := p.message.Get(); m != "" {
 						return m
 					}
-					return i18n.T("Зажми ", "Hold ") + hotkey.Label(p.keys.Get()) + i18n.T(" и говори", " and speak")
+					return i18n.T("Зажми ", "Hold ") + p.keysLabel() + i18n.T(" и говори", " and speak")
 				}).Style(hint, grow)
 			})
 		})
@@ -288,18 +254,19 @@ func (a *app) panelView() {
 		return s.Of(box, s.Background(s.Palette.Surface))
 	})).Children(func() {
 		p.header()
-		ui.Segmented(p.mode, i18n.T("Обычный", "Standard"), i18n.T("Живой", "Live"), i18n.T("По словам", "By word")).
+		ui.Segmented(p.mode, modeNames()...).
 			FillEqually().Label(i18n.T("Режим", "Mode"))
 		ui.Column().Style(card).Children(func() {
 			ui.Row().Style(setting).Children(func() {
 				ui.Text(i18n.T("Язык", "Language")).Style(label)
-				a.langPicker()
+				a.choice(i18n.T("Язык", "Language"), p.lang, langCodes, langNames)
 			})
 			ui.Divider()
 			ui.Row().Style(setting).Children(func() {
 				ui.Text(i18n.T("Клавиши записи", "Record keys")).Style(label)
 				a.shortcut()
 			})
+			a.platformSettings()
 		})
 		ui.Show(func() bool { return p.last.Get() != "" }, func() {
 			ui.Column().Style(card).Children(func() {

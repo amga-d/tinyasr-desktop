@@ -1,4 +1,5 @@
-// Package config хранит настройки в ~/Library/Application Support/tinyasr-desktop.
+// Package config хранит настройки: на macOS в ~/Library/Application Support/tinyasr-desktop,
+// в Linux в ~/.config/tinyasr-desktop.
 package config
 
 import (
@@ -24,7 +25,9 @@ type Config struct {
 	Keys []uint16 `json:"keys"` // коды клавиш, которые надо держать вместе
 	Lang string   `json:"lang"`
 	Mode string   `json:"mode"`
-	Key  uint16   `json:"key,omitempty"` // старый формат: одна клавиша
+	// Paste — чем вставлять текст в Linux: пусто (само), ctrl-v или ctrl-shift-v.
+	Paste string `json:"paste,omitempty"`
+	Key   uint16 `json:"key,omitempty"` // старый формат: одна клавиша
 }
 
 // Dir возвращает папку данных приложения.

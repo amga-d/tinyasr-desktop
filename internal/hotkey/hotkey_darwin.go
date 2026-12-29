@@ -1,4 +1,3 @@
-// Package hotkey следит за клавишей или сочетанием через CGEventTap.
 package hotkey
 
 import (
@@ -12,21 +11,6 @@ import (
 
 	"tinyasr-desktop/internal/i18n"
 )
-
-type Kind int
-
-const (
-	Down     Kind = iota // сочетание зажали целиком
-	Up                   // отпустили хотя бы одну его клавишу
-	Cancel               // пока держали, нажали другую: это был шорткат
-	Captured             // режим назначения: пойманное сочетание в Codes
-	Click                // пока держали, щёлкнули мышью: курсор мог переехать
-)
-
-type Event struct {
-	Kind  Kind
-	Codes []uint16
-}
 
 const (
 	typeLeftMouse    = 1
@@ -82,7 +66,7 @@ func load() {
 	commonModes = deref(sym)
 }
 
-// Listener сообщает о нажатиях выбранного сочетания в канал Events.
+// Listener через CGEventTap сообщает о нажатиях выбранного сочетания в канал Events.
 type Listener struct {
 	Events chan Event
 

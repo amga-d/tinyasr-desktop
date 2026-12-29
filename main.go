@@ -2,17 +2,16 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/permissionflow"
 
 	"tinyasr-desktop/internal/config"
 	"tinyasr-desktop/internal/hotkey"
@@ -26,6 +25,7 @@ type app struct {
 	keys   *hotkey.Listener
 	langs  chan string
 	modes  chan string
+	pastes chan string
 	tray   *mygo.Tray
 	over   *overlay
 
@@ -51,11 +51,17 @@ func main() {
 	if err != nil {
 		log.Print("config.json не прочитан, беру настройки по умолчанию: ", err)
 	}
+	if !slices.Contains(modeCodes, cfg.Mode) {
+		cfg.Mode = config.ModeNormal
+	}
 	engine, err := engineDir()
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), panel: newPanel(cfg)}
+	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), pastes: make(chan string, 1), panel: newPanel(cfg)}
+	if !a.prepare() {
+		return
+	}
 
 	// Звуки записываются при каждом запуске: нет файла, значит запуск первый.
 	_, err = os.Stat(filepath.Join(dir, "start.wav"))
@@ -97,21 +103,9 @@ func main() {
 	}
 }
 
-// listen просит разрешения и ждёт, пока пользователь выдаст доступ к клавиатуре.
+// listen ждёт разрешений и начинает следить за клавишами.
 func (a *app) listen() {
-	ctx := context.Background()
-	for _, p := range []permissionflow.Permission{permissionflow.Microphone, permissionflow.Accessibility} {
-		if permissionflow.Allowed(p) {
-			continue
-		}
-		if _, err := permissionflow.Request(ctx, p); err != nil {
-			log.Print(err)
-		}
-	}
-	for !permissionflow.Allowed(permissionflow.Accessibility) {
-		a.status(stateWarning, i18n.T("Выдай доступ Accessibility в настройках", "Allow Accessibility access in Settings"))
-		time.Sleep(2 * time.Second)
-	}
+	a.allow()
 	if err := a.keys.Start(); err != nil {
 		a.fail(err)
 		return
@@ -128,7 +122,7 @@ func (a *app) buildTray() error {
 	}
 	a.tray = tray
 	tray.SetAccessibilityLabel("TinyASR Desktop")
-	tray.OnClick(a.togglePanel)
+	a.setupTray()
 	return nil
 }
 

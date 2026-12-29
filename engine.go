@@ -16,7 +16,7 @@ func engineDir() (string, error) {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(filepath.Dir(exe), "..", "Resources")
+	dir := engineFolder(exe)
 	if _, err := os.Stat(filepath.Join(dir, "tasr-bin")); err != nil {
 		return "", errors.New("the speech engine is missing from the app, rebuild it: ./engine/build.sh && mygo build")
 	}
