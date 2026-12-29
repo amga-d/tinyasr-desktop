@@ -31,9 +31,17 @@
 
 Язык интерфейса — как в системе: русский или английский.
 
-## Установка
+## Быстрая установка
 
-Нужны macOS 13 или новее и Apple Silicon.
+macOS 13 или новее на Apple Silicon. Одна команда в Терминале:
+
+```bash
+curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh | sh
+```
+
+Потом разреши **Микрофон** и **Универсальный доступ**, когда приложение попросит.
+
+## Установка вручную
 
 1. Скачай `.dmg` из [релизов](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
    и перетащи приложение в **Программы**.
@@ -46,6 +54,8 @@
 3. Запусти и разреши **Микрофон** и **Универсальный доступ** (чтобы следить за клавишей и вставлять текст).
 
 Приложение живёт в строке меню. Режим, язык и клавиши — по клику на значок.
+
+<sub>Удаление (настройки остаются): <code>curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh &#124; sh -s -- --uninstall</code></sub>
 
 ## CLI
 

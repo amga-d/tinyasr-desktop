@@ -31,9 +31,17 @@ Speech is recognized on your Mac: audio never leaves it, no account needed.
 
 The interface follows the system language: Russian or English.
 
-## Install
+## Quick install
 
-Requires macOS 13 or later on Apple Silicon.
+macOS 13 or later on Apple Silicon. One command in Terminal:
+
+```bash
+curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh | sh
+```
+
+Then allow **Microphone** and **Accessibility** when the app asks.
+
+## Manual install
 
 1. Download the `.dmg` from [Releases](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
    and drag the app into **Applications**.
@@ -46,6 +54,8 @@ Requires macOS 13 or later on Apple Silicon.
 3. Open the app and allow **Microphone** and **Accessibility** (used to watch the record key and to paste).
 
 The app lives in the menu bar. Click its icon to choose the mode, language and keys.
+
+<sub>Uninstall (settings are kept): <code>curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh &#124; sh -s -- --uninstall</code></sub>
 
 ## CLI
 
