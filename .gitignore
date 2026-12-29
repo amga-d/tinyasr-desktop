@@ -1,7 +1,4 @@
 build/
 engine/.build/
-# подбор звуков
-sounds/options.py
-sounds/options.html
 .DS_Store
 resources/
