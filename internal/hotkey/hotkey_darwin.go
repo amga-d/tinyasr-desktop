@@ -3,6 +3,7 @@ package hotkey
 
 import (
 	"errors"
+	"os"
 	"runtime"
 	"sync"
 
@@ -16,6 +17,7 @@ const (
 	Up                   // отпустили
 	Cancel               // пока держали, нажали другую: это был шорткат
 	Captured             // режим назначения: пойманная клавиша в Code
+	Click                // пока держали, щёлкнули мышью: курсор мог переехать
 )
 
 type Event struct {
@@ -24,12 +26,15 @@ type Event struct {
 }
 
 const (
+	typeLeftMouse    = 1
+	typeRightMouse   = 3
 	typeKeyDown      = 10
 	typeKeyUp        = 11
 	typeFlagsChanged = 12
 	typeTimeout      = 0xFFFFFFFE
 	typeUserInput    = 0xFFFFFFFF
 	fieldKeycode     = 9
+	fieldSourcePID   = 41
 	keyEscape        = 53
 )
 
@@ -112,7 +117,7 @@ func (l *Listener) Start() error {
 	ready := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
-		const mask = 1<<typeKeyDown | 1<<typeKeyUp | 1<<typeFlagsChanged
+		const mask = 1<<typeLeftMouse | 1<<typeRightMouse | 1<<typeKeyDown | 1<<typeKeyUp | 1<<typeFlagsChanged
 		// session tap, в начало очереди, только слушаем
 		tap := tapCreate(1, 0, 1, mask, purego.NewCallback(l.handle), 0)
 		if tap == 0 {
@@ -130,6 +135,18 @@ func (l *Listener) Start() error {
 func (l *Listener) handle(_ uintptr, typ uint32, event, _ uintptr) uintptr {
 	if typ == typeTimeout || typ == typeUserInput {
 		tapEnable(l.tap, true)
+		return event
+	}
+	// То, что печатаем сами, не должно считаться нажатой клавишей и отменять запись.
+	if getField(event, fieldSourcePID) == int64(os.Getpid()) {
+		return event
+	}
+	if typ == typeLeftMouse || typ == typeRightMouse {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.held {
+			l.send(Event{Kind: Click})
+		}
 		return event
 	}
 	code := uint16(getField(event, fieldKeycode))

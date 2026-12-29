@@ -18,20 +18,39 @@ import (
 type Session struct {
 	cmd    *exec.Cmd
 	chunks chan []byte
-	out    bytes.Buffer
 	errOut bytes.Buffer
-	done   chan struct{}
+	fed    chan struct{}
+	read   chan struct{}
+
+	// Заполняются читающей горутиной, доступны после закрытия read.
+	words   []string
+	readErr error
 }
 
 // Start запускает движок из папки dir. Модель грузится, пока идёт запись.
-func Start(dir, lang string) (*Session, error) {
-	s := &Session{chunks: make(chan []byte, 8192), done: make(chan struct{})}
-	s.cmd = exec.Command(filepath.Join(dir, "tasr-bin"),
+// Если live не nil, включается потоковый режим: live получает из другой горутины
+// весь черновой текст, конец которого ещё может меняться.
+func Start(dir, lang string, live func(draft string)) (*Session, error) {
+	s := &Session{
+		chunks: make(chan []byte, 8192),
+		fed:    make(chan struct{}),
+		read:   make(chan struct{}),
+	}
+	args := []string{
 		filepath.Join(dir, "models", "en-ru-uk.tzf"),
 		filepath.Join(dir, "models", "silero_vad.onnx"),
-		lang)
-	s.cmd.Stdout, s.cmd.Stderr = &s.out, &s.errOut
+		lang,
+	}
+	if live != nil {
+		args = append(args, "live")
+	}
+	s.cmd = exec.Command(filepath.Join(dir, "tasr-bin"), args...)
+	s.cmd.Stderr = &s.errOut
 	stdin, err := s.cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := s.cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
@@ -39,11 +58,12 @@ func Start(dir, lang string) (*Session, error) {
 		return nil, fmt.Errorf("движок не запустился, выполни engine/build.sh: %w", err)
 	}
 	go s.feed(stdin)
+	go s.collect(stdout, live)
 	return s, nil
 }
 
 func (s *Session) feed(w io.WriteCloser) {
-	defer close(s.done)
+	defer close(s.fed)
 	defer w.Close()
 	for chunk := range s.chunks {
 		if _, err := w.Write(chunk); err != nil {
@@ -52,6 +72,63 @@ func (s *Session) feed(w io.WriteCloser) {
 			}
 			return
 		}
+	}
+}
+
+type word struct {
+	Text string `json:"text"`
+}
+
+// event — событие потокового режима.
+type event struct {
+	Type  string `json:"type"`
+	Words []word `json:"words"` // commit, replace
+	Open  []word `json:"open"`  // partial
+	Tail  []word `json:"tail"`  // partial
+}
+
+func texts(dst []string, words []word) []string {
+	for _, w := range words {
+		dst = append(dst, w.Text)
+	}
+	return dst
+}
+
+func (s *Session) collect(r io.Reader, live func(string)) {
+	defer close(s.read)
+	var committed, pending []string
+	sc := bufio.NewScanner(r)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		if events, ok := bytes.CutPrefix(sc.Bytes(), []byte("L ")); ok {
+			var batch []event
+			if err := json.Unmarshal(events, &batch); err != nil || live == nil {
+				continue // черновик не стоит того, чтобы ронять распознавание
+			}
+			for _, e := range batch {
+				switch e.Type {
+				case "commit":
+					committed, pending = texts(committed, e.Words), nil
+				case "replace":
+					committed, pending = texts(nil, e.Words), nil
+				case "partial":
+					pending = texts(texts(nil, e.Open), e.Tail)
+				}
+			}
+			all := append(append([]string{}, committed...), pending...)
+			live(strings.Join(all, " "))
+			continue
+		}
+		var line []word
+		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
+			s.readErr = err
+			continue // дочитываем, чтобы процесс не повис на записи
+		}
+		s.words = texts(s.words, line)
+	}
+	if err := sc.Err(); err != nil {
+		s.readErr = err
+		_, _ = io.Copy(io.Discard, r)
 	}
 }
 
@@ -64,34 +141,23 @@ func (s *Session) Push(samples []float32) {
 	s.chunks <- b
 }
 
-// Finish дожидается распознавания и возвращает текст.
+// Finish дожидается распознавания и возвращает чистовой текст.
+// Все вызовы live к этому моменту уже сделаны.
 func (s *Session) Finish() (string, error) {
 	close(s.chunks)
-	<-s.done
+	<-s.fed
+	<-s.read // весь stdout читается до Wait
 	if err := s.cmd.Wait(); err != nil {
 		return "", fmt.Errorf("tasr-bin: %w: %s", err, strings.TrimSpace(s.errOut.String()))
 	}
-	var words []string
-	sc := bufio.NewScanner(&s.out)
-	sc.Buffer(nil, 1<<20)
-	for sc.Scan() {
-		var line []struct {
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
-			return "", err
-		}
-		for _, w := range line {
-			words = append(words, w.Text)
-		}
-	}
-	return strings.Join(words, " "), sc.Err()
+	return strings.Join(s.words, " "), s.readErr
 }
 
 // Abort бросает запись без результата.
 func (s *Session) Abort() {
 	_ = s.cmd.Process.Kill()
 	close(s.chunks)
-	<-s.done
+	<-s.fed
+	<-s.read
 	_ = s.cmd.Wait()
 }

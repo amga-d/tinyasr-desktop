@@ -41,9 +41,15 @@ func play(path string) {
 
 const (
 	// Окно больше капсулы: запас под тень и пружину.
-	overlayW, overlayH = 100, 44
-	pillW, pillH       = 80, 24
-	overlayGap         = 2
+	// Окно больше капсулы на margin с каждой стороны: запас под пружину.
+	margin     = 10
+	overlayH   = 44
+	pillH      = 24
+	pillW      = 80  // только волна
+	livePillW  = 320 // волна и текст
+	waveW      = pillW - 22
+	liveRunes  = 32 // сколько последних букв текста помещается рядом с волной
+	overlayGap = 2
 
 	bars       = 14
 	barStep    = 80 * time.Millisecond
@@ -68,7 +74,7 @@ func newOverlay() *overlay {
 		Transparent:   true,
 		DisableFocus:  true,
 		DisableShadow: true,
-		Width:         overlayW,
+		Width:         pillW + 2*margin,
 		Height:        overlayH,
 		Content:       ui.View(o.view.build),
 	})
@@ -77,8 +83,12 @@ func newOverlay() *overlay {
 }
 
 // show ставит поп-овер над текстовым курсором, а если его не видно — у мыши.
-// level возвращает громкость микрофона от 0 до 1.
-func (o *overlay) show(level func() float32) {
+// level возвращает громкость микрофона от 0 до 1; live оставляет место под текст.
+func (o *overlay) show(level func() float32, live bool) {
+	width := pillW + 2*margin
+	if live {
+		width = livePillW + 2*margin
+	}
 	var x, top, bottom int
 	if r, ok := caret.Find(); ok {
 		x, top, bottom = int(r.X), int(r.Y), int(r.Y+r.H)
@@ -91,12 +101,12 @@ func (o *overlay) show(level func() float32) {
 	if y < area.Y {
 		y = bottom + overlayGap
 	}
-	x = max(area.X, min(x-(overlayW-pillW)/2, area.X+area.Width-overlayW))
+	x = max(area.X, min(x-margin, area.X+area.Width-width))
 	mygo.RunOnMain(func() {
 		o.gen++
 		gen := o.gen
-		o.view.reset(level)
-		o.win.SetPosition(x, y)
+		o.view.reset(level, live)
+		o.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: width, Height: overlayH})
 		o.win.ShowInactive()
 		// Капсула появляется кадром позже окна, иначе анимации входа не будет.
 		time.AfterFunc(20*time.Millisecond, func() {
@@ -106,6 +116,18 @@ func (o *overlay) show(level func() float32) {
 				}
 			})
 		})
+	})
+}
+
+// text показывает конец чернового текста.
+func (o *overlay) text(text string) {
+	if r := []rune(text); len(r) > liveRunes {
+		text = "…" + string(r[len(r)-liveRunes:])
+	}
+	mygo.RunOnMain(func() {
+		if text != "" {
+			o.view.words.Set(text)
+		}
 	})
 }
 
@@ -132,6 +154,8 @@ func (o *overlay) hide() {
 // waveView — содержимое окна: капсула и то, что в ней нарисовано.
 type waveView struct {
 	visible *ui.Signal[bool]
+	live    *ui.Signal[bool]
+	words   *ui.Signal[string]
 	busy    bool
 	level   func() float32
 	history [bars]float32
@@ -140,9 +164,13 @@ type waveView struct {
 	phase   float64       // секунды, для точек
 }
 
-func newWaveView() *waveView { return &waveView{visible: ui.NewSignal(false)} }
+func newWaveView() *waveView {
+	return &waveView{visible: ui.NewSignal(false), live: ui.NewSignal(false), words: ui.NewSignal("")}
+}
 
-func (v *waveView) reset(level func() float32) {
+func (v *waveView) reset(level func() float32, live bool) {
+	v.live.Set(live)
+	v.words.Set("Говори…")
 	v.level, v.busy, v.current, v.since = level, false, 0, 0
 	v.history = [bars]float32{}
 }
@@ -164,8 +192,8 @@ func (v *waveView) build() {
 	})
 
 	pill := s.Of(
-		s.Width(pillW), s.Height(pillH),
-		s.Align(s.Center), s.Justify(s.Center),
+		s.Height(pillH),
+		s.Align(s.Center), s.Justify(s.Center), s.Gap(8),
 		s.Radius(pillH/2), s.Background(s.RGBA(28, 28, 30, 0.94)),
 		ui.Animate(&ui.Transition{Animation: ui.Bouncy, ExitDuration: exitLength}),
 		s.Enter(s.Opacity(0), s.Y(10), s.Scale(0.6)),
@@ -173,8 +201,19 @@ func (v *waveView) build() {
 	)
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Show(v.visible, func() {
-			ui.Row().Style(pill).Children(func() {
-				canvas = ui.Box().Style(s.Width(pillW-22), s.Height(pillH-8)).Draw(v.draw)
+			ui.Row().Style(s.Dynamic(func() s.Attr {
+				if v.live.Get() {
+					return s.Of(pill, s.Width(livePillW))
+				}
+				return s.Of(pill, s.Width(pillW))
+			})).Children(func() {
+				canvas = ui.Box().Style(s.Width(waveW), s.Height(pillH-8)).Draw(v.draw)
+				ui.Show(v.live, func() {
+					ui.Text(v.words).Style(
+						s.Width(livePillW-waveW-30), s.FontSize(12),
+						s.TextColor(s.RGB(255, 255, 255)),
+					)
+				})
 			})
 		})
 	})

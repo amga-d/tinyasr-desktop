@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"sync/atomic"
 	"time"
 
 	"voice-tray/internal/asr"
@@ -22,7 +23,9 @@ type take struct {
 	session *asr.Session
 	rec     *recorder.Recording
 	started time.Time
-	shown   bool // звук и поп-овер уже показаны
+	shown   bool         // звук и поп-овер уже показаны
+	mode    string       // режим на момент начала записи
+	clicked *atomic.Bool // щёлкнули мышью: по словам больше не правим
 }
 
 // run — единственная горутина, владеющая состоянием записи и настройками.
@@ -35,10 +38,13 @@ func (a *app) run() {
 			if cur != nil {
 				cur.shown = true
 				play(a.soundStart)
-				a.over.show(cur.rec.Level)
+				a.over.show(cur.rec.Level, cur.mode == config.ModePreview)
 			}
 		case lang := <-a.langs:
 			a.cfg.Lang = lang
+			a.save()
+		case mode := <-a.modes:
+			a.cfg.Mode = mode
 			a.save()
 		case e := <-a.keys.Events:
 			switch {
@@ -49,6 +55,8 @@ func (a *app) run() {
 			case e.Kind == hotkey.Up && cur != nil:
 				a.finish(cur)
 				cur = nil
+			case e.Kind == hotkey.Click && cur != nil:
+				cur.clicked.Store(true)
 			case e.Kind == hotkey.Cancel && cur != nil:
 				a.abort(cur)
 				cur = nil
@@ -62,7 +70,16 @@ func (a *app) run() {
 }
 
 func (a *app) begin() *take {
-	s, err := asr.Start(a.dir, a.cfg.Lang)
+	mode := a.cfg.Mode
+	var live func(string)
+	clicked := new(atomic.Bool)
+	switch mode {
+	case config.ModePreview:
+		live = a.over.text
+	case config.ModeWords:
+		live = a.wordTyper(clicked)
+	}
+	s, err := asr.Start(a.dir, a.cfg.Lang, live)
 	if err != nil {
 		a.fail(err)
 		return nil
@@ -74,7 +91,32 @@ func (a *app) begin() *take {
 		return nil
 	}
 	a.status("🔴", "Запись…")
-	return &take{session: s, rec: rec, started: time.Now()}
+	return &take{session: s, rec: rec, started: time.Now(), mode: mode, clicked: clicked}
+}
+
+// wordTyper держит в поле текущий черновик: стирает разошедшийся хвост и допечатывает.
+func (a *app) wordTyper(stop *atomic.Bool) func(string) {
+	var typed []rune
+	return func(draft string) {
+		next := []rune(draft)
+		// После щелчка курсор мог уехать, и стирание задело бы чужой текст.
+		if stop.Load() || len(next) == 0 {
+			return
+		}
+		same := 0
+		for same < len(typed) && same < len(next) && typed[same] == next[same] {
+			same++
+		}
+		if err := paste.Erase(len(typed) - same); err != nil {
+			a.fail(err)
+			return
+		}
+		if err := paste.Type(string(next[same:])); err != nil {
+			a.fail(err)
+			return
+		}
+		typed = next
+	}
 }
 
 func (a *app) abort(t *take) {
@@ -105,7 +147,8 @@ func (a *app) finish(t *take) {
 		a.fail(err)
 		return
 	}
-	if text != "" {
+	// В режиме «по словам» текст уже в поле.
+	if t.mode != config.ModeWords && text != "" {
 		if err := paste.Text(text); err != nil {
 			a.fail(err)
 			return

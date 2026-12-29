@@ -20,6 +20,7 @@ type app struct {
 	cfg   config.Config
 	keys  *hotkey.Listener
 	langs chan string
+	modes chan string
 	tray  *mygo.Tray
 	over  *overlay
 
@@ -38,7 +39,7 @@ func main() {
 	if err != nil {
 		log.Print("config.json не прочитан, беру настройки по умолчанию: ", err)
 	}
-	a := &app{dir: dir, cfg: cfg, keys: hotkey.New(cfg.Key), langs: make(chan string, 1)}
+	a := &app{dir: dir, cfg: cfg, keys: hotkey.New(cfg.Key), langs: make(chan string, 1), modes: make(chan string, 1)}
 
 	if a.soundStart, err = writeSound(dir, "start.wav", startWAV); err != nil {
 		log.Print(err)
@@ -107,11 +108,25 @@ func (a *app) buildTray() error {
 			Click:   func(*mygo.MenuItem, *mygo.Window) { go func() { a.langs <- l.code }() },
 		})
 	}
+	var modes []*mygo.MenuItem
+	for _, m := range []struct{ code, label string }{
+		{config.ModeNormal, "Обычный"},
+		{config.ModePreview, "Живой поп-овер"},
+		{config.ModeWords, "Печатать по словам"},
+	} {
+		modes = append(modes, &mygo.MenuItem{
+			Label:   m.label,
+			Type:    mygo.MenuItemRadio,
+			Checked: a.cfg.Mode == m.code,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { go func() { a.modes <- m.code }() },
+		})
+	}
 	a.menu = mygo.NewMenu([]*mygo.MenuItem{
 		a.statusItem,
 		{Type: mygo.MenuItemSeparator},
 		a.keyItem,
 		{Label: "Язык", Submenu: langs},
+		{Label: "Режим", Submenu: modes},
 		{Type: mygo.MenuItemSeparator},
 		{Label: "Выход", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	})
