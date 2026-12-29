@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image/color"
 	"image/png"
-	"math"
 	"slices"
 	"time"
 
@@ -29,10 +28,11 @@ var (
 	langCodes = []string{"ru", "en", "uk"}
 	langNames = map[string]string{"ru": "Русский", "en": "English", "uk": "Українська"}
 
-	trayIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 7.5v3M5.5 5v8M9 2.5v13M12.5 5.5v7M16 7.5v3"/></svg>`))
-	powerIcon = lineIcon(`<path d="M9 2.5v6M5.3 4.8a6 6 0 1 0 7.4 0"/>`)
-	downIcon  = lineIcon(`<path d="M5 7l4 4 4-4"/>`)
-	copyIcon  = lineIcon(`<rect x="6.5" y="6.5" width="8.5" height="8.5" rx="2"/><path d="M11.5 4.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v6A1.5 1.5 0 0 0 4 11.5h.5"/>`)
+	trayIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 7.5v3M5.5 5v8M9 2.5v13M12.5 5.5v7M16 7.5v3"/></svg>`))
+	powerIcon   = lineIcon(`<path d="M9 2.5v6M5.3 4.8a6 6 0 1 0 7.4 0"/>`)
+	downIcon    = lineIcon(`<path d="M5 7l4 4 4-4"/>`)
+	refreshIcon = lineIcon(`<path d="M14.5 9a5.5 5.5 0 1 1-1.7-4M13 2v3.2H9.8"/>`)
+	copyIcon    = lineIcon(`<rect x="6.5" y="6.5" width="8.5" height="8.5" rx="2"/><path d="M11.5 4.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v6A1.5 1.5 0 0 0 4 11.5h.5"/>`)
 )
 
 // githubIcon — mark-github из Octicons (MIT).
@@ -80,7 +80,10 @@ type panel struct {
 	last      *ui.Signal[string]
 
 	update   *ui.Signal[string] // версия, которая скачана и ждёт перезапуска
-	captured time.Time          // когда закончилось назначение клавиши
+	note     *ui.Signal[string] // ответ на проверку обновлений вместо версии
+	checking bool
+	captured time.Time // когда закончилось назначение клавиши
+	opened   int       // сколько раз открывали панель
 }
 
 func newPanel(cfg config.Config) *panel {
@@ -98,6 +101,7 @@ func newPanel(cfg config.Config) *panel {
 		lang:      ui.NewSignal(cfg.Lang),
 		last:      ui.NewSignal(""),
 		update:    ui.NewSignal(""),
+		note:      ui.NewSignal(""),
 	}
 }
 
@@ -114,6 +118,7 @@ func (a *app) togglePanel() {
 		p.win.Close()
 		return
 	}
+	p.opened++
 	p.win = mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray:       a.tray,
 		Placement:  mygo.PlacementBottom,
@@ -223,40 +228,11 @@ func (a *app) langPicker() {
 	})
 }
 
-// waveTime — сколько играет волна в шапке после открытия панели.
-const waveTime = 1200 * time.Millisecond
-
-// badgeWave — волна в шапке: при открытии панели столбики «поют» и замирают
-// в форме значка.
-func badgeWave() {
-	rest := [...]float32{3, 8, 13, 7, 3} // высоты столбиков в сетке 18×18
-	var elapsed time.Duration
-	var canvas ui.Element
-	loop := ui.OnFrame(func(f ui.Frame) bool {
-		elapsed += f.Delta
-		canvas.Repaint()
-		return elapsed < waveTime
-	})
-	ui.Effect(func() { loop.Start() })
-	canvas = ui.Box().Style(s.Width(20), s.Height(20)).Draw(func(p *ui.Painter, r ui.Rect) {
-		k := r.W / 18
-		done := min(elapsed.Seconds()/waveTime.Seconds(), 1)
-		// Огибающая: ноль в начале и в конце, чтобы движение не обрывалось.
-		env := float32(math.Sin(math.Pi * done))
-		for i, h := range rest {
-			jump := 3 + 10*float32(math.Abs(math.Sin(elapsed.Seconds()*9+float64(i)*1.1)))
-			h = (h*(1-env) + jump*env + 1.8) * k // 1.8 — скруглённые концы
-			bar := ui.Rect{X: r.X + (1.1+3.5*float32(i))*k, Y: r.Y + (r.H-h)/2, W: 1.8 * k, H: h}
-			p.Fill(bar, s.Palette.Accent, 0.9*k)
-		}
-	})
-}
-
 // header — значок, название, состояние и выход.
 func (p *panel) header() {
 	ui.Row().Style(row).Children(func() {
 		ui.Column().Style(badge).Children(func() {
-			badgeWave()
+			p.badgeWave()
 		})
 		ui.Column().Style(grow, s.Gap(1)).Children(func() {
 			ui.Text("TinyASR Desktop").Style(heading)
@@ -334,7 +310,18 @@ func (a *app) panelView() {
 		})
 		ui.Row().Style(s.Align(s.Center)).Children(func() {
 			ui.Show(func() bool { return p.update.Get() == "" }, func() {
-				ui.Text("tinyasr-desktop v" + mygo.App.Version()).Style(version)
+				ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+					ui.Text(func() string {
+						if n := p.note.Get(); n != "" {
+							return n
+						}
+						return "tinyasr-desktop v" + mygo.App.Version()
+					}).Style(version)
+					check := i18n.T("Проверить обновления", "Check for updates")
+					ui.ButtonBase().Label(check).Tooltip(check).Style(repoLink, s.Width(18), s.Height(18)).OnClick(p.checkNow).Children(func() {
+						ui.Icon(refreshIcon).Style(s.Width(10), s.Height(10))
+					})
+				})
 			})
 			ui.Show(func() bool { return p.update.Get() != "" }, func() {
 				restart := func() { mygo.App.Relaunch() }
