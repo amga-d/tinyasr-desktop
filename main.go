@@ -75,7 +75,9 @@ func main() {
 		linkCommand()
 		// Окон у приложения нет: без этого обновлённую версию сочтут неудачной.
 		mygo.Updater.ConfirmStart()
-		go autoUpdate()
+		go autoUpdate(func(v string) {
+			mygo.RunOnMain(func() { a.panel.update.Set(v) })
+		})
 		go a.listen()
 	})
 	if err := mygo.App.Run(); err != nil {

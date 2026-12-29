@@ -9,8 +9,9 @@ import (
 )
 
 // autoUpdate тихо ставит новые версии из релизов GitHub: при запуске и раз в
-// несколько часов. Новая версия заработает со следующего запуска.
-func autoUpdate() {
+// несколько часов. Новая версия заработает со следующего запуска; ready
+// вызывается, когда она скачана.
+func autoUpdate(ready func(version string)) {
 	if !mygo.Updater.Enabled() {
 		return
 	}
@@ -21,6 +22,7 @@ func autoUpdate() {
 		if err == nil && up != nil && up.Version != installed {
 			if err = up.Install(ctx, nil); err == nil {
 				installed = up.Version
+				ready(installed)
 			}
 		}
 		cancel()

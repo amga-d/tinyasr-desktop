@@ -79,7 +79,8 @@ type panel struct {
 	lang      *ui.Signal[string]
 	last      *ui.Signal[string]
 
-	captured time.Time // когда закончилось назначение клавиши
+	update   *ui.Signal[string] // версия, которая скачана и ждёт перезапуска
+	captured time.Time          // когда закончилось назначение клавиши
 }
 
 func newPanel(cfg config.Config) *panel {
@@ -96,6 +97,7 @@ func newPanel(cfg config.Config) *panel {
 		mode:      ui.NewSignal(mode),
 		lang:      ui.NewSignal(cfg.Lang),
 		last:      ui.NewSignal(""),
+		update:    ui.NewSignal(""),
 	}
 }
 
@@ -152,6 +154,8 @@ var (
 		s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2))))
 	keyRow = s.Of(s.Direction(s.Horizontal), s.Gap(4), s.Padding(2), s.Radius(8),
 		s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2))))
+	updateLink = s.Of(s.Padding(3), s.Radius(6), s.FontSize(11), s.TextColor(s.Palette.Accent),
+		s.Hover(s.Background(s.RGBA(10, 132, 255, 0.18))))
 	keycap = s.Of(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(2),
 		s.Padding(5), s.Radius(6), s.Background(s.RGBA(127, 127, 127, 0.18)),
 		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong))
@@ -329,7 +333,18 @@ func (a *app) panelView() {
 			})
 		})
 		ui.Row().Style(s.Align(s.Center)).Children(func() {
-			ui.Text("tinyasr-desktop v" + mygo.App.Version()).Style(version)
+			ui.Show(func() bool { return p.update.Get() == "" }, func() {
+				ui.Text("tinyasr-desktop v" + mygo.App.Version()).Style(version)
+			})
+			ui.Show(func() bool { return p.update.Get() != "" }, func() {
+				restart := func() { mygo.App.Relaunch() }
+				ui.ButtonBase().Style(updateLink).OnClick(restart).Children(func() {
+					ui.Text(func() string {
+						return i18n.T("↻ Обновить до v", "↻ Update to v") + p.update.Get() +
+							i18n.T(" и перезапустить", " and restart")
+					})
+				})
+			})
 			ui.Box().Style(grow)
 			click := func() { go mygo.Shell.OpenExternal(repoURL) }
 			ui.ButtonBase().Label(i18n.T("Репозиторий на GitHub", "GitHub repository")).Tooltip(i18n.T("Открыть на GitHub", "Open on GitHub")).Style(repoLink).OnClick(click).Children(func() {

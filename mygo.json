@@ -1,7 +1,7 @@
 {
   "name": "TinyASR Desktop",
   "identifier": "local.tinyasr-desktop",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "out": "build",
   "icon": "icon.png",
   "resources": ["LICENSE", "THIRD_PARTY_LICENSES"],
