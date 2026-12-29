@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"tinyasr-desktop/internal/i18n"
 )
 
 // Биты CGEventFlags, различающие левую и правую клавиши-модификаторы.
@@ -43,14 +45,25 @@ func Info(code uint16) Key {
 	return Key{Symbol: "?"}
 }
 
-// Label — сочетание одной строкой, например "⌥R ⌘R".
+// SideName — сторона словом. Пометка "R" читалась как клавиша R.
+func (k Key) SideName() string {
+	switch k.Side {
+	case "L":
+		return i18n.T("левый", "left")
+	case "R":
+		return i18n.T("правый", "right")
+	}
+	return ""
+}
+
+// Label — сочетание одной строкой, например "правый ⌥ + правый ⌘".
 func Label(codes []uint16) string {
 	parts := make([]string, len(codes))
 	for i, c := range codes {
 		k := Info(c)
-		parts[i] = k.Symbol + k.Side
+		parts[i] = strings.TrimSpace(k.SideName() + " " + k.Symbol)
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, " + ")
 }
 
 func sortCodes(codes []uint16) {

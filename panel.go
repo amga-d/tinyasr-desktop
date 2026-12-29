@@ -161,7 +161,7 @@ var (
 		s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2))))
 	updateLink = s.Of(s.Padding(3), s.Radius(6), s.FontSize(11), s.TextColor(s.Palette.Accent),
 		s.Hover(s.Background(s.RGBA(10, 132, 255, 0.18))))
-	keycap = s.Of(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(2),
+	keycap = s.Of(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(4),
 		s.Padding(5), s.Radius(6), s.Background(s.RGBA(127, 127, 127, 0.18)),
 		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong))
 	side     = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
@@ -192,10 +192,10 @@ func (a *app) shortcut() {
 			ui.For(p.keys, func(code uint16) uint16 { return code }, func(code uint16) {
 				k := hotkey.Info(code)
 				ui.Box().Style(keycap).Children(func() {
-					ui.Text(k.Symbol).Style(s.FontSize(13))
 					if k.Side != "" {
-						ui.Text(k.Side).Style(side)
+						ui.Text(k.SideName()).Style(side)
 					}
+					ui.Text(k.Symbol).Style(s.FontSize(13))
 				})
 			})
 		})
