@@ -23,7 +23,7 @@ type Session struct {
 	read   chan struct{}
 
 	// Заполняются читающей горутиной, доступны после закрытия read.
-	words   []string
+	words   []Word
 	readErr error
 }
 
@@ -75,19 +75,22 @@ func (s *Session) feed(w io.WriteCloser) {
 	}
 }
 
-type word struct {
-	Text string `json:"text"`
+// Word — слово с временем начала и конца в секундах от начала записи.
+type Word struct {
+	Text  string  `json:"text"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
 }
 
 // event — событие потокового режима.
 type event struct {
 	Type  string `json:"type"`
-	Words []word `json:"words"` // commit, replace
-	Open  []word `json:"open"`  // partial
-	Tail  []word `json:"tail"`  // partial
+	Words []Word `json:"words"` // commit, replace
+	Open  []Word `json:"open"`  // partial
+	Tail  []Word `json:"tail"`  // partial
 }
 
-func texts(dst []string, words []word) []string {
+func texts(dst []string, words []Word) []string {
 	for _, w := range words {
 		dst = append(dst, w.Text)
 	}
@@ -119,12 +122,12 @@ func (s *Session) collect(r io.Reader, live func(string)) {
 			live(strings.Join(all, " "))
 			continue
 		}
-		var line []word
+		var line []Word
 		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
 			s.readErr = err
 			continue // дочитываем, чтобы процесс не повис на записи
 		}
-		s.words = texts(s.words, line)
+		s.words = append(s.words, line...)
 	}
 	if err := sc.Err(); err != nil {
 		s.readErr = err
@@ -150,8 +153,11 @@ func (s *Session) Finish() (string, error) {
 	if err := s.cmd.Wait(); err != nil {
 		return "", fmt.Errorf("tasr-bin: %w: %s", err, strings.TrimSpace(s.errOut.String()))
 	}
-	return strings.Join(s.words, " "), s.readErr
+	return strings.Join(texts(nil, s.words), " "), s.readErr
 }
+
+// Words — слова чистового прохода; вызывать после Finish.
+func (s *Session) Words() []Word { return s.words }
 
 // Abort бросает запись без результата.
 func (s *Session) Abort() {

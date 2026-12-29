@@ -7,11 +7,11 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"voice-tray/internal/asr"
-	"voice-tray/internal/config"
-	"voice-tray/internal/hotkey"
-	"voice-tray/internal/paste"
-	"voice-tray/internal/recorder"
+	"tinyasr-desktop/internal/asr"
+	"tinyasr-desktop/internal/config"
+	"tinyasr-desktop/internal/hotkey"
+	"tinyasr-desktop/internal/paste"
+	"tinyasr-desktop/internal/recorder"
 )
 
 const (

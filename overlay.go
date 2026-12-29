@@ -13,7 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"voice-tray/internal/caret"
+	"tinyasr-desktop/internal/caret"
 )
 
 // «Поп»: пузырёк вверх на старте, вниз на стопе.

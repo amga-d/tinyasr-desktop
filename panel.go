@@ -11,8 +11,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"voice-tray/internal/config"
-	"voice-tray/internal/hotkey"
+	"tinyasr-desktop/internal/config"
+	"tinyasr-desktop/internal/hotkey"
 )
 
 const (
@@ -215,7 +215,7 @@ func (p *panel) header() {
 			ui.Icon(trayIcon).Style(s.Width(20), s.Height(20))
 		})
 		ui.Column().Style(grow, s.Gap(1)).Children(func() {
-			ui.Text("Voice Tray").Style(heading)
+			ui.Text("TinyASR Desktop").Style(heading)
 			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 				ui.Box().Style(s.Dynamic(func() s.Attr {
 					color := s.Palette.Success

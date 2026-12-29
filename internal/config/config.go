@@ -1,4 +1,4 @@
-// Package config хранит настройки в ~/Library/Application Support/voice-tray.
+// Package config хранит настройки в ~/Library/Application Support/tinyasr-desktop.
 package config
 
 import (
@@ -33,7 +33,7 @@ func Dir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "voice-tray"), nil
+	return filepath.Join(base, "tinyasr-desktop"), nil
 }
 
 func Load(dir string) (Config, error) {

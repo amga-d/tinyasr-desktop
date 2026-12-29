@@ -1,6 +1,6 @@
 {
-  "name": "Voice Tray",
-  "identifier": "local.voice-tray",
+  "name": "TinyASR Desktop",
+  "identifier": "local.tinyasr-desktop",
   "version": "0.1.0",
   "out": "build",
   "macos": {

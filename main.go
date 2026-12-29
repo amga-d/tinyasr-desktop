@@ -1,16 +1,19 @@
-// voice-tray: держишь клавишу — идёт запись, отпустил — текст вставлен.
+// tinyasr-desktop: держишь клавишу — идёт запись, отпустил — текст вставлен.
 package main
 
 import (
 	"context"
 	"log"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/permissionflow"
 
-	"voice-tray/internal/config"
-	"voice-tray/internal/hotkey"
+	"tinyasr-desktop/internal/config"
+	"tinyasr-desktop/internal/hotkey"
 )
 
 type app struct {
@@ -28,6 +31,14 @@ type app struct {
 }
 
 func main() {
+	// С аргументами это CLI, без них — приложение в трее. -psn_… добавляет сам macOS.
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-psn") {
+		os.Exit(runCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	// «tinyasr» без аргументов — это справка, а не запуск трея: иначе агент зависнет.
+	if filepath.Base(os.Args[0]) == command {
+		os.Exit(runCLI([]string{"help"}, os.Stdin, os.Stdout, os.Stderr))
+	}
 	dir, err := config.Dir()
 	if err != nil {
 		log.Fatal(err)
@@ -51,6 +62,7 @@ func main() {
 			log.Fatal(err)
 		}
 		a.over = newOverlay()
+		linkCommand()
 		go a.listen()
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -83,12 +95,12 @@ func (a *app) listen() {
 
 func (a *app) buildTray() error {
 	icon, template := iconPNG(stateIdle)
-	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "voice-tray", Icon: icon, IconIsTemplate: template})
+	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "tinyasr-desktop", Icon: icon, IconIsTemplate: template})
 	if err != nil {
 		return err
 	}
 	a.tray = tray
-	tray.SetAccessibilityLabel("Voice Tray")
+	tray.SetAccessibilityLabel("TinyASR Desktop")
 	tray.OnClick(a.togglePanel)
 	return nil
 }

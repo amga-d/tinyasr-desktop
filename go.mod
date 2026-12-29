@@ -1,4 +1,4 @@
-module voice-tray
+module tinyasr-desktop
 
 go 1.27.4
 

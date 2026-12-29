@@ -1,7 +1,7 @@
 #!/bin/sh
 # Собирает tasr-bin и кладёт его вместе с моделями в папку данных приложения.
 set -e
-DEST="$HOME/Library/Application Support/voice-tray"
+DEST="$HOME/Library/Application Support/tinyasr-desktop"
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC="$HERE/.build/tinyasr"
 REV=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
