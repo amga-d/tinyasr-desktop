@@ -35,7 +35,7 @@ func (a *app) run() {
 			if cur != nil {
 				cur.shown = true
 				play(a.soundStart)
-				a.over.show("🔴 Запись…")
+				a.over.show(cur.rec.Level)
 			}
 		case lang := <-a.langs:
 			a.cfg.Lang = lang
@@ -96,10 +96,11 @@ func (a *app) finish(t *take) {
 	// После остановки микрофона, чтобы звук не попал в запись.
 	if t.shown {
 		play(a.soundStop)
-		a.over.setText("⏳ Распознаю…")
+		a.over.busy()
 	}
-	defer a.over.hide()
 	text, err := t.session.Finish()
+	// Прячем до вставки: она ещё полсекунды ждёт, чтобы вернуть буфер.
+	a.over.hide()
 	if err != nil {
 		a.fail(err)
 		return

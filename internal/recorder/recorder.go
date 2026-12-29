@@ -24,3 +24,10 @@ func Start(push func([]float32)) (*Recording, error) {
 
 // Stop закрывает микрофон; после возврата push больше не вызывается.
 func (r *Recording) Stop() error { return r.rec.Close() }
+
+// Level — текущая громкость от 0 (тишина) до 1 (громкая речь).
+func (r *Recording) Level() float32 {
+	const floor, ceil = -52, -14 // dBFS
+	db := r.rec.Level().RMSDB
+	return max(0, min(1, (db-floor)/(ceil-floor)))
+}
