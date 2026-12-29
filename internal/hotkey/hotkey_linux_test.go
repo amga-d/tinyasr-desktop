@@ -99,6 +99,36 @@ func TestReleaseWithoutSignal(t *testing.T) {
 	expect(t, events, Up)
 }
 
+// Касание отличается от удержания, даже если об отпускании не сообщили.
+func TestTap(t *testing.T) {
+	p, l, _ := started(t)
+	next := func(want Event) {
+		t.Helper()
+		select {
+		case e := <-l.Events:
+			if e.Kind != want.Kind || e.Tap != want.Tap {
+				t.Fatalf("получили %+v, ждали %+v", e, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("не дождались %+v", want)
+		}
+	}
+	for _, reported := range []bool{true, false} {
+		p.Emit("Activated", shortcutID)
+		next(Event{Kind: Down})
+		if reported {
+			p.Emit("Deactivated", shortcutID)
+		}
+		next(Event{Kind: Up, Tap: true})
+	}
+	p.Emit("Activated", shortcutID)
+	next(Event{Kind: Down})
+	time.Sleep(300 * time.Millisecond)
+	p.Emit("Activated", shortcutID)
+	p.Emit("Deactivated", shortcutID)
+	next(Event{Kind: Up})
+}
+
 // Без автоповтора пропавшее отпускание исправляет второе нажатие.
 func TestPressAgainStops(t *testing.T) {
 	p := portaltest.New(t)

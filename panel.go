@@ -228,7 +228,7 @@ func (p *panel) header() {
 					if m := p.message.Get(); m != "" {
 						return m
 					}
-					return i18n.T("Зажми ", "Hold ") + p.keysLabel() + i18n.T(" и говори", " and speak")
+					return p.recordHint()
 				}).Style(hint, grow)
 			})
 		})

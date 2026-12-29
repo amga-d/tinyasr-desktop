@@ -78,6 +78,58 @@ func TestPermissionIsRemembered(t *testing.T) {
 	})
 }
 
+// Редактор стирает только разошедшийся хвост и вставляет только новое.
+func TestEditor(t *testing.T) {
+	p, written := setup(t, "старое", "Firefox")
+	e, err := Edit(KeysAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"привет мир", "привет мир", "привет, мир"} {
+		if err := e.Set(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backspace := []portaltest.Key{{Sym: keysymBackspace, State: 1}, {Sym: keysymBackspace}}
+	want := slices.Concat(ctrlV, slices.Repeat(backspace, 4), ctrlV)
+	p.Do(func() {
+		if !slices.Equal(p.Keys, want) {
+			t.Errorf("клавиши %v, ждали %v", p.Keys, want)
+		}
+		if len(p.Closed) != 1 {
+			t.Errorf("сеанс ввода не закрыт: %v", p.Closed)
+		}
+	})
+	if !slices.Equal(*written, []string{"привет мир", ", мир", "старое"}) {
+		t.Errorf("буфер: %q", *written)
+	}
+}
+
+// В чужом окне ничего не стираем и не вставляем.
+func TestEditorStopsInAnotherApp(t *testing.T) {
+	p, _ := setup(t, "", "Firefox")
+	e, err := Edit(KeysAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Set("раз"); err != nil {
+		t.Fatal(err)
+	}
+	currentApp = func() string { return "ptyxis" }
+	if err := e.Set("два"); err != ErrMoved {
+		t.Errorf("получили %v", err)
+	}
+	p.Do(func() {
+		if !slices.Equal(p.Keys, ctrlV) {
+			t.Errorf("лишние клавиши: %v", p.Keys)
+		}
+	})
+}
+
 func TestDeniedKeepsText(t *testing.T) {
 	p, written := setup(t, "старое", "")
 	p.Do(func() { p.Deny = true })

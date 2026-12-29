@@ -14,4 +14,5 @@ const (
 type Event struct {
 	Kind  Kind
 	Codes []uint16
+	Tap   bool // Up: сочетание не держали, а коротко нажали (только Linux)
 }

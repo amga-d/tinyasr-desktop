@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ebitengine/purego"
@@ -39,11 +41,10 @@ const (
 	panelGap = 8
 )
 
-// Режима «по словам» нет: Wayland складывает набираемое с зажатыми клавишами записи.
-var modeCodes = []string{config.ModeNormal, config.ModePreview}
+var modeCodes = []string{config.ModeNormal, config.ModePreview, config.ModeWords}
 
 func modeNames() []string {
-	return []string{i18n.T("Обычный", "Standard"), i18n.T("Живой", "Live")}
+	return []string{i18n.T("Обычный", "Standard"), i18n.T("Живой", "Live"), i18n.T("По словам", "By word")}
 }
 
 var pasteCodes = []string{paste.KeysAuto, paste.KeysPlain, paste.KeysShift}
@@ -210,6 +211,15 @@ var platformCommands = map[string]func(args []string, stdout io.Writer) error{"g
 
 const platformHelp = "  gnome-extension   Add a button to the GNOME top bar\n"
 
+// recordHint — что нажимать. С сочетанием режим «по словам» работает касанием.
+func (p *panel) recordHint() string {
+	keys := p.keysLabel()
+	if modeCodes[p.mode.Get()] == config.ModeWords && strings.Contains(keys, "+") {
+		return i18n.T("Нажми ", "Tap ") + keys + i18n.T(" и говори", " and speak")
+	}
+	return i18n.T("Зажми ", "Hold ") + keys + i18n.T(" и говори", " and speak")
+}
+
 // keysLabel — сочетание, как его называет система.
 func (p *panel) keysLabel() string { return triggerLabel(p.trigger.Get()) }
 
@@ -271,4 +281,104 @@ func convert(path, out string) error {
 		return errors.New("ffmpeg is needed to read audio files, install the ffmpeg package")
 	}
 	return ffmpegConvert(ffmpeg, path, out)
+}
+
+// pasteTyper правит текст в поле вслед за черновиком. Wayland складывает
+// набираемое с зажатыми модификаторами, поэтому ждёт, пока их отпустят.
+type pasteTyper struct {
+	keys  string
+	fail  func(error)
+	ready chan struct{} // закрыт, когда печатать можно
+	next  chan string   // последний черновик, старые неважны
+	quit  chan struct{}
+	done  chan error
+
+	once, quitOnce sync.Once
+}
+
+func (a *app) newWordTyper(*atomic.Bool) wordTyper {
+	t := &pasteTyper{
+		keys: a.cfg.Paste, fail: a.fail, ready: make(chan struct{}),
+		next: make(chan string, 1), quit: make(chan struct{}), done: make(chan error, 1),
+	}
+	// Одну клавишу без модификаторов можно держать: набору она не мешает.
+	single := make(chan bool, 1)
+	mygo.RunOnMain(func() { single <- !strings.Contains(triggerLabel(a.panel.trigger.Peek()), "+") })
+	if <-single {
+		t.start()
+	}
+	go func() { t.done <- t.run() }()
+	return t
+}
+
+func (t *pasteTyper) draft(text string) {
+	if text == "" {
+		return
+	}
+	for {
+		select {
+		case t.next <- text:
+			return
+		default:
+		}
+		select { // вытесняем устаревший
+		case <-t.next:
+		default:
+		}
+	}
+}
+
+func (t *pasteTyper) start() { t.once.Do(func() { close(t.ready) }) }
+
+// finish заменяет черновик чистовым текстом: он точнее.
+func (t *pasteTyper) finish(final string) error {
+	t.draft(final)
+	t.start()
+	close(t.next)
+	return <-t.done
+}
+
+func (t *pasteTyper) stop() { t.quitOnce.Do(func() { close(t.quit) }) }
+
+func (t *pasteTyper) run() error {
+	select {
+	case <-t.ready:
+	case <-t.quit:
+		return nil
+	}
+	time.Sleep(releaseDelay)
+	var editor *paste.Editor
+	var err error
+	defer func() {
+		if editor != nil {
+			if err := editor.Close(); err != nil {
+				log.Print(err)
+			}
+		}
+	}()
+	for {
+		select {
+		case <-t.quit:
+			return err
+		case text, ok := <-t.next:
+			if !ok {
+				return err
+			}
+			if err != nil {
+				continue // набор остановлен, ждём конца записи
+			}
+			if editor == nil {
+				editor, err = paste.Edit(t.keys)
+			}
+			if err == nil {
+				err = editor.Set(text)
+			}
+			if errors.Is(err, paste.ErrMoved) {
+				err = errors.New(i18n.T("набор остановлен: открыто другое приложение", "typing stopped: another app became active"))
+			}
+			if err != nil {
+				t.fail(err)
+			}
+		}
+	}
 }

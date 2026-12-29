@@ -26,6 +26,8 @@ const (
 	silence = 400 * time.Millisecond
 	// Новое нажатие спустя столько — не автоповтор, а попытка остановить запись.
 	pressAgain = 1500 * time.Millisecond
+	// Нажатие короче — касание, а не удержание.
+	tap = 450 * time.Millisecond
 )
 
 // Listener через портал GlobalShortcuts сообщает о нажатиях в канал Events.
@@ -44,6 +46,7 @@ type Listener struct {
 
 	// Ниже — только для горутины watch.
 	held     bool
+	since    time.Time   // когда нажали
 	last     time.Time   // последнее нажатие или повтор
 	released *time.Timer // сработает, если повторы прекратятся
 
@@ -179,7 +182,8 @@ func (l *Listener) release() {
 	}
 	if l.held {
 		l.held = false
-		l.send(Event{Kind: Up})
+		// О касании узнаём и с опозданием: повторов не было ни одного.
+		l.send(Event{Kind: Up, Tap: l.last.Equal(l.since) && (l.repeats || time.Since(l.since) < tap)})
 	}
 }
 
@@ -197,7 +201,7 @@ func (l *Listener) pressed() {
 	delay, interval, ok := l.delay, l.interval, l.repeats
 	wait := max(silence, 4*interval)
 	if !l.held {
-		l.held = true
+		l.held, l.since = true, now
 		l.send(Event{Kind: Down})
 		wait = delay + silence
 	}

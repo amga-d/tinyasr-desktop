@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/godbus/dbus/v5"
 
 	"tinyasr-desktop/internal/i18n"
@@ -27,10 +28,11 @@ const (
 )
 
 const (
-	keysymControl = 0xffe3
-	keysymShift   = 0xffe1
-	keysymV       = 0x0076
-	keysymShiftV  = 0x0056
+	keysymControl   = 0xffe3
+	keysymShift     = 0xffe1
+	keysymV         = 0x0076
+	keysymBackspace = 0xff08
+	keysymShiftV    = 0x0056
 
 	deviceKeyboard = 1
 	keepForever    = 2 // persist_mode: разрешение действует, пока его не отзовут
@@ -152,6 +154,14 @@ func Prepare(ctx context.Context) error {
 	return nil
 }
 
+// combo — клавиши вставки для активного приложения.
+func combo(keys string) []int32 {
+	if keys == KeysShift || keys != KeysPlain && isTerminal(currentApp()) {
+		return []int32{keysymControl, keysymShift, keysymShiftV}
+	}
+	return []int32{keysymControl, keysymV}
+}
+
 // Text вставляет text и восстанавливает прежний текст буфера.
 // Если вставить не вышло, text остаётся в буфере, чтобы не потеряться.
 func Text(text, keys string) error {
@@ -160,10 +170,6 @@ func Text(text, keys string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	combo := []int32{keysymControl, keysymV}
-	if keys == KeysShift || keys != KeysPlain && isTerminal(currentApp()) {
-		combo = []int32{keysymControl, keysymShift, keysymShiftV}
-	}
 	old := readClipboard()
 	if err := writeClipboard(text); err != nil {
 		return err
@@ -174,22 +180,95 @@ func Text(text, keys string) error {
 		return err
 	}
 	defer k.close()
-	if err := k.press(ctx, combo...); err != nil {
+	if err := k.press(ctx, combo(keys)...); err != nil {
 		return err
 	}
+	return restore(old)
+}
+
+func restore(old string) error {
 	// Даём приложению прочитать буфер до восстановления.
 	time.Sleep(500 * time.Millisecond)
-	if old != "" {
-		return writeClipboard(old)
+	if old == "" {
+		return nil
 	}
+	return writeClipboard(old)
+}
+
+// settle — столько приложению нужно, чтобы забрать кусок из буфера до следующего.
+const settle = 120 * time.Millisecond
+
+// ErrMoved — во время набора перешли в другое приложение.
+var ErrMoved = errors.New("the active app changed")
+
+// Editor правит уже вставленный текст: стирает хвост и вставляет новый. Печатать
+// по буквам нельзя: GNOME знает только буквы текущей раскладки.
+type Editor struct {
+	k     *keyboard
+	combo []int32
+	old   string
+	app   string
+	typed []rune
+}
+
+// Edit начинает набор в активном поле. Закончить его надо вызовом Close.
+func Edit(keys string) (*Editor, error) {
+	mu.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	k, err := open(ctx)
+	if err != nil {
+		mu.Unlock()
+		return nil, err
+	}
+	return &Editor{k: k, combo: combo(keys), old: readClipboard(), app: currentApp()}, nil
+}
+
+// Set приводит вставленное к виду text.
+func (e *Editor) Set(text string) error {
+	next := []rune(text)
+	same := 0
+	for same < len(e.typed) && same < len(next) && e.typed[same] == next[same] {
+		same++
+	}
+	if same == len(e.typed) && same == len(next) {
+		return nil
+	}
+	// Иначе стёрли бы чужой текст.
+	if currentApp() != e.app {
+		return ErrMoved
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for len(e.typed) > same {
+		if err := e.k.press(ctx, keysymBackspace); err != nil {
+			return err
+		}
+		e.typed = e.typed[:len(e.typed)-1]
+	}
+	if same == len(next) {
+		return nil
+	}
+	if err := writeClipboard(string(next[same:])); err != nil {
+		return err
+	}
+	if err := e.k.press(ctx, e.combo...); err != nil {
+		return err
+	}
+	e.typed = next
+	time.Sleep(settle)
 	return nil
 }
 
-// Type и Erase нужны режиму «по словам», которого в Linux нет: Wayland сложил бы
-// набираемое с зажатыми клавишами записи.
-func Type(string) error { return errors.ErrUnsupported }
-
-func Erase(int) error { return errors.ErrUnsupported }
+// Close заканчивает набор и возвращает прежний текст буфера.
+func (e *Editor) Close() error {
+	defer mu.Unlock()
+	e.k.close()
+	if len(e.typed) == 0 {
+		return nil
+	}
+	return restore(e.old)
+}
 
 // useWlClipboard: KDE не отдаёт буфер окнам без фокуса, но пускает wl-clipboard.
 // В GNOME наоборот: wl-copy ненадолго забирает фокус, а XWayland работает.
@@ -220,6 +299,6 @@ func systemWrite(text string) error {
 		cmd.Stdin = bytes.NewReader([]byte(text))
 		return cmd.Run()
 	}
-	mygo.Clipboard.WriteText(text)
-	return nil
+	// Пометка для менеджеров буфера: диктовке не место в их истории.
+	return mygo.Clipboard.Write(transfer.TextData(text), mygo.ClipboardOptions{Concealed: true})
 }

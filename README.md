@@ -4,7 +4,7 @@
 
 # TinyASR Desktop
 
-**Offline push-to-talk dictation for macOS. Hold a key, speak, release — the text is typed for you.**
+**Offline push-to-talk dictation for macOS and Linux. Hold a key, speak, release — the text is typed for you.**
 
 [![Release](https://img.shields.io/github/v/release/rmay1er/tinyasr-desktop?color=0A84FF)](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple)
@@ -120,7 +120,8 @@ tinyasr gnome-extension install
 
 What differs from macOS:
 
-- There is no "By word" mode: Wayland would mix the typed text with the record keys you hold.
+- In "By word" mode, tap the keys to start and tap them again to stop: Wayland would mix the text with keys you hold.
+  A single key without modifiers, such as F9, can be held as on macOS. Do not move the cursor while the text appears.
 - The wave shows at the bottom of the screen, as apps cannot see where the text cursor is.
 - Terminals get Ctrl+Shift+V, other apps Ctrl+V. If your terminal is not recognized, set **Paste with** in the panel.
 - The CLI needs `ffmpeg`. Settings are stored in `~/.config/tinyasr-desktop/`.

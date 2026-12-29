@@ -6,10 +6,10 @@ the desktop you are using is not touched. Holds the record keys, plays a speech
 sample into the microphone and checks that the text lands in a text editor.
 
     ./engine/build.sh && mygo build -platform linux/amd64
-    python3 e2e/gnome.py [--keep DIR] [--extension]
+    python3 e2e/gnome.py [--keep DIR] [--extension | --words]
 
 DIR gets the logs and screenshots. --extension tests the top bar button of the
-GNOME extension instead of dictation.
+GNOME extension instead of dictation, --words the "by word" mode.
 
 Needs gnome-shell, xdg-desktop-portal-gnome, gnome-text-editor, wl-clipboard,
 pipewire, wireplumber, python3-gi and gir1.2-vte-2.91. Uses about 1 GB of memory.
@@ -49,7 +49,7 @@ def outside():
     system_bus = subprocess.Popen(["dbus-daemon", "--nofork", "--config-file=" + os.path.join(tmp, "system.conf")])
     log = open(os.path.join(out, "session.log"), "w")
     p = subprocess.Popen(["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside",
-                          *(["--extension"] if "--extension" in sys.argv else [])],
+                          *(a for a in sys.argv if a in ("--extension", "--words"))],
                          env=env, start_new_session=True, stderr=log)
     try:
         code = p.wait(timeout=170)
@@ -198,7 +198,7 @@ def inside():
     config = os.path.join(os.environ["HOME"], ".config/tinyasr-desktop")
     os.makedirs(config)
     with open(config + "/config.json", "w") as f:
-        f.write('{"lang": "en", "mode": "preview"}')
+        f.write('{"lang": "en", "mode": "%s"}' % ("words" if "--words" in sys.argv else "preview"))
     spawn("app", APP)
     def panel_shown():
         return shell("global.get_window_actors().filter(a => a.visible && a.meta_window.get_title() === "
@@ -334,6 +334,45 @@ def inside():
     # What was in the clipboard comes back, Cyrillic included.
     subprocess.run(["wl-copy", "было в буфере"], check=True)
     wait("the editor to have the focus again", lambda: "text" in focused().lower().split("|")[0])
+    def chord(release):
+        for c in (META, ALT, SPACE):
+            key(c, True)
+        time.sleep(0.12)
+        for c in release:
+            key(c, False)
+            time.sleep(0.03)
+
+    if "--words" in sys.argv:
+        # A tap starts, the text grows while the speech plays, a tap stops.
+        subprocess.run(["wl-copy", "было в буфере"], check=True)
+        wait("the editor to have the focus again", lambda: "text" in focused().lower().split("|")[0])
+        chord((META, ALT, SPACE))
+        time.sleep(1.5)
+        play = subprocess.Popen(["paplay", "--device=speaker", SPEECH])
+        drafts = []
+        while play.poll() is None:
+            now = editor_text()
+            if now and (not drafts or drafts[-1] != now):
+                drafts.append(now)
+            time.sleep(0.1)
+        shot("words")
+        for d in drafts:
+            print("     ", repr(d))
+        if len(drafts) < 3:
+            fail("the text did not grow during the speech")
+        time.sleep(0.5)
+        chord((SPACE, ALT, META))
+        wait("the whole text", lambda: "ask what you can do for your country" in editor_text().lower())
+        time.sleep(1.5)
+        final = editor_text()
+        step(f"by word: {final!r}")
+        if EXPECTED not in final.lower() or final.lower().count("fellow") != 1:
+            fail("the text is garbled")
+        if clipboard() != "было в буфере":
+            fail(f"the clipboard was not restored: {clipboard()!r}")
+        step("PASS")
+        return
+
     dictate("dictation", lambda: EXPECTED in editor_text().lower(), (SPACE, ALT, META))
     print("     ", repr(editor_text()))
     time.sleep(1)
