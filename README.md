@@ -21,6 +21,8 @@
 An unofficial desktop app for [TinyASR](https://github.com/dkaraush/tinyasr).
 Speech is recognized on your Mac: audio never leaves it, no account needed.
 
+<p align="center"><img src="docs/demo.gif" width="736" alt="Dictating into TextEdit with TinyASR Desktop"></p>
+
 ## Features
 
 - **Push-to-talk** from any app. Default key: right ⌘, any modifier combination can be assigned.
