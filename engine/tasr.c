@@ -4,12 +4,18 @@
 #ifdef __linux__
 #define _GNU_SOURCE
 #include <sched.h>
+#elif defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
 #else
 #include <sys/sysctl.h>
 #endif
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 #include "tinyasr.h"
 
 // fast_cores — сколько физических быстрых ядер: гипертрединг и
@@ -45,6 +51,14 @@ static int fast_cores(void) {
     }
     return cores > 0 ? cores : 1;
 }
+#elif defined(_WIN32)
+static int fast_cores(void) {
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    // Потоков обычно вдвое больше, чем физических ядер.
+    int cores = info.dwNumberOfProcessors / 2;
+    return cores > 0 ? cores : 1;
+}
 #else
 static int fast_cores(void) {
     int cores = 1;
@@ -61,6 +75,11 @@ static void drain(tinyasr_file *f) {
 
 int main(int argc, char **argv) {
     if (argc != 4 && !(argc == 5 && strcmp(argv[4], "live") == 0)) return 2;
+#ifdef _WIN32
+    // Иначе Windows испортит звук, приняв его за текст.
+    _setmode(0, _O_BINARY);
+    _setmode(1, _O_BINARY);
+#endif
     char err[512];
     tinyasr_models *m = tinyasr_load_file(argv[1], argv[2], err, sizeof err);
     if (!m) { fprintf(stderr, "%s\n", err); return 1; }

@@ -1,0 +1,18 @@
+name: Windows engine
+on: push
+permissions: { contents: read }
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: ./engine/build.sh
+      - name: Transcribe
+        run: |
+          cd resources/windows-amd64
+          python -c "import wave,struct,sys; w=wave.open('../../testdata/jfk.wav'); print(w.getparams()); d=w.readframes(w.getnframes()); open('a.f32','wb').write(b''.join(struct.pack('<f',s[0]/32768) for s in struct.iter_unpack('<h',d)))"
+          ls -la; time ./tasr-bin.exe models/en-ru-uk.tzf models/silero_vad.onnx en < a.f32 | tee out.txt
+          grep -q country out.txt

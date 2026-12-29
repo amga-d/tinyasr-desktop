@@ -10,6 +10,9 @@ case "$(uname -s)-$(uname -m)" in
     export MACOSX_DEPLOYMENT_TARGET=13.0 ;;
   Linux-x86_64) TARGET=linux-amd64 LIBS="-lpthread -lm -ldl" ;;
   Linux-aarch64) TARGET=linux-arm64 LIBS="-lpthread -lm -ldl" ;;
+  MINGW*-x86_64)
+    TARGET=windows-amd64 EXE=.exe LIBS="-static -lws2_32 -luserenv -lntdll -lbcrypt"
+    export CARGO_BUILD_TARGET=x86_64-pc-windows-gnu ;;
   *) echo "unsupported system: $(uname -sm)" >&2; exit 1 ;;
 esac
 DEST="$HERE/../resources/$TARGET"
@@ -31,5 +34,5 @@ for f in en-ru-uk.tzf silero_vad.onnx; do
   mv "$DEST/models/$f.part" "$DEST/models/$f"
 done
 
-cc -O2 -I"$SRC/include" "$HERE/tasr.c" "$SRC/target/release/libtinyasr.a" $LIBS -o "$DEST/tasr-bin"
+cc -O2 -I"$SRC/include" "$HERE/tasr.c" "$SRC/target/$CARGO_BUILD_TARGET/release/libtinyasr.a" $LIBS -o "$DEST/tasr-bin$EXE"
 echo "OK: $DEST"
