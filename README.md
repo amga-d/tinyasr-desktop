@@ -1,58 +1,103 @@
+<div align="center">
+
+<img src="icon.png" width="128" alt="TinyASR Desktop icon">
+
 # TinyASR Desktop
 
-Приложение в строке меню macOS: держишь клавишу (по умолчанию правый ⌘) — идёт запись,
-отпустил — текст вставляется в активное поле. Есть и CLI: расшифровка аудиофайлов из
-терминала, в том числе для AI-агентов. Распознавание локальное (TinyASR).
+**Offline push-to-talk dictation for macOS. Hold a key, speak, release — the text is typed for you.**
 
-## Сборка
+[![Release](https://img.shields.io/github/v/release/rmay1er/tinyasr-desktop?color=0A84FF)](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
+![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple)
+![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-only-555555)
+![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue)](LICENSE)
 
-```bash
-./engine/build.sh                          # движок и модели в resources/; нужны git, cargo, cc
-mygo build -sign "Apple Development"       # build/darwin-arm64/TinyASR Desktop.app
-```
+**English** · [Русский](README.ru.md)
 
-`mygo`: `go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.18`.
-Без `-sign` подпись ad hoc, и macOS спрашивает разрешения заново после каждой сборки.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
+  <img src="docs/panel-light.png" width="320" alt="Menu bar panel">
+</picture>
+
+</div>
+
+An unofficial desktop app for [TinyASR](https://github.com/dkaraush/tinyasr).
+Speech is recognized on your Mac: audio never leaves it, no account needed.
+
+## Features
+
+- **Push-to-talk** from any app. Default key: right ⌘, any modifier combination can be assigned.
+- **Three modes:** insert after release · live preview while you speak · type word by word.
+- **Languages:** Russian, English, Ukrainian.
+- **CLI** to transcribe audio files, handy for AI agents.
+- **Silent updates** from GitHub releases.
+
+> The interface is currently in Russian.
+
+## Install
+
+Requires macOS 13 or later on Apple Silicon.
+
+1. Download the `.dmg` from [Releases](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
+   and drag the app into **Applications**.
+2. The app is not notarized by Apple, so remove the quarantine flag once:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/TinyASR Desktop.app"
+   ```
+
+3. Open the app and allow **Microphone** and **Accessibility** (used to watch the record key and to paste).
+
+The app lives in the menu bar. Click its icon to choose the mode, language and keys.
 
 ## CLI
 
-Тот же бинарник приложения с аргументами расшифровывает аудиофайлы. Запущенный трей
-и сеть не нужны, поэтому команду может вызывать AI-агент (Claude Code, Codex и другие).
-
-При запуске приложение само создаёт команду `tinyasr` — ссылку на свой бинарник:
+On launch the app creates a `tinyasr` command:
 
 ```bash
-tinyasr --help
-tinyasr transcribe --help
-tinyasr transcribe voice.m4a --lang ru --json
+tinyasr transcribe voice.m4a
+tinyasr transcribe interview.mp3 --lang en --json
+cat note.wav | tinyasr transcribe -
 ```
 
-Все параметры, форматы и коды выхода — в `--help`.
+It works without the app running and without a network, so agents such as
+Claude Code or Codex can call it. See `tinyasr transcribe --help` for formats and exit codes.
 
-Ссылка кладётся в первую папку, куда можно писать без пароля: `/opt/homebrew/bin`,
-`/usr/local/bin`, иначе `~/.local/bin` (её может не быть в `PATH` — тогда добавь).
-Чужой `tinyasr` не перезаписывается. После удаления приложения ссылку можно удалить.
+The link goes to the first directory writable without a password: `/opt/homebrew/bin`,
+`/usr/local/bin`, otherwise `~/.local/bin` (add it to `PATH` if needed).
+An existing `tinyasr` of another program is never overwritten.
 
-## Разрешения
+## Privacy
 
-Микрофон и Accessibility (перехват клавиши и ⌘V).
+Recognition is fully local. The only network requests are update checks to GitHub:
+at launch and every 6 hours. A new version applies on the next launch.
 
-## Данные
+Settings are stored in `~/Library/Application Support/tinyasr-desktop/`.
 
-`~/Library/Application Support/tinyasr-desktop/`: `config.json` и звуки.
-Движок и модели лежат внутри приложения.
+## Limitations
 
-## Ограничения
+- Only text is restored to the clipboard after pasting.
+- A record shortcut can use ⌘ ⇧ ⌥ ⌃ fn and F1–F20 only.
+- The CLI reads the whole file into memory, so very long recordings need a lot of it.
 
-- Из буфера обмена восстанавливается только текст.
-- Сочетание для записи составляется только из ⌘ ⇧ ⌥ ⌃ fn и F1–F20.
+## Build from source
 
-## Лицензия
+You need Go 1.27+, Rust (`cargo`), `git` and the Xcode Command Line Tools.
 
-© 2026 Ruslan. [GNU GPL версии 3](LICENSE): свой вариант можно делать и распространять,
-но только с открытыми исходниками под той же лицензией.
+```bash
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.18
+./engine/build.sh   # builds the engine and downloads the models
+mygo build          # build/darwin-arm64/TinyASR Desktop.app
+```
 
-Использует [TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0),
-[Silero VAD](https://github.com/snakers4/silero-vad) (MIT) и
-[MyGo](https://github.com/egoist/mygo) (MIT). Все тексты — в
-[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+Without `-sign` the app is signed ad hoc, and macOS asks for permissions again after each rebuild.
+If you publish a fork, change `updates` in `mygo.json` to your own repository and key.
+
+## License
+
+[GPL-3.0](LICENSE) © 2026 Ruslan
+
+<sub>Built with <a href="https://github.com/egoist/mygo">MyGo</a> ·
+speech recognition by <a href="https://github.com/dkaraush/tinyasr">TinyASR</a> ·
+voice detection by <a href="https://github.com/snakers4/silero-vad">Silero VAD</a> ·
+<a href="THIRD_PARTY_LICENSES">third-party licenses</a></sub>
