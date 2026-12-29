@@ -68,6 +68,9 @@ func main() {
 		}
 		a.over = newOverlay()
 		linkCommand()
+		// Окон у приложения нет: без этого обновлённую версию сочтут неудачной.
+		mygo.Updater.ConfirmStart()
+		go autoUpdate()
 		go a.listen()
 	})
 	if err := mygo.App.Run(); err != nil {

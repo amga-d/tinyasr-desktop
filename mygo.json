@@ -5,6 +5,11 @@
   "out": "build",
   "icon": "icon.png",
   "resources": ["LICENSE", "THIRD_PARTY_LICENSES"],
+  "updates": {
+    "publicKey": "IBkBSxN9HDJgp22Zuyq6FQ7UNPrEJ7jiKVCLwnrGAX8=",
+    "github": "rmay1er/tinyasr-desktop",
+    "privateKey": "~/Library/Application Support/mygo/update-keys/mygo-update.key"
+  },
   "macos": {
     "entitlements": "entitlements.plist",
     "infoPlist": {
