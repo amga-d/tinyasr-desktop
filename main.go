@@ -14,6 +14,7 @@ import (
 
 	"tinyasr-desktop/internal/config"
 	"tinyasr-desktop/internal/hotkey"
+	"tinyasr-desktop/internal/i18n"
 )
 
 type app struct {
@@ -63,6 +64,10 @@ func main() {
 
 	mygo.App.OnReady(func() {
 		mygo.App.Dock.Hide()
+		if langs := mygo.App.PreferredLanguages(); len(langs) > 0 {
+			i18n.Russian = strings.HasPrefix(langs[0], "ru")
+		}
+		a.panel.message.Set(i18n.T("Запуск…", "Starting…"))
 		if err := a.buildTray(); err != nil {
 			log.Fatal(err)
 		}
@@ -90,7 +95,7 @@ func (a *app) listen() {
 		}
 	}
 	for !permissionflow.Allowed(permissionflow.Accessibility) {
-		a.status(stateWarning, "Выдай доступ Accessibility в настройках")
+		a.status(stateWarning, i18n.T("Выдай доступ Accessibility в настройках", "Allow Accessibility access in Settings"))
 		time.Sleep(2 * time.Second)
 	}
 	if err := a.keys.Start(); err != nil {

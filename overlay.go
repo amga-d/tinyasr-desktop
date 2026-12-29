@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"tinyasr-desktop/internal/caret"
+	"tinyasr-desktop/internal/i18n"
 )
 
 // «Поп»: пузырёк вверх на старте, вниз на стопе.
@@ -170,7 +171,7 @@ func newWaveView() *waveView {
 
 func (v *waveView) reset(level func() float32, live bool) {
 	v.live.Set(live)
-	v.words.Set("Говори…")
+	v.words.Set(i18n.T("Говори…", "Speak…"))
 	v.level, v.busy, v.current, v.since = level, false, 0, 0
 	v.history = [bars]float32{}
 }

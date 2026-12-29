@@ -1,7 +1,7 @@
 {
   "name": "TinyASR Desktop",
   "identifier": "local.tinyasr-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "out": "build",
   "icon": "icon.png",
   "resources": ["LICENSE", "THIRD_PARTY_LICENSES"],
@@ -13,7 +13,7 @@
     "entitlements": "entitlements.plist",
     "infoPlist": {
       "LSUIElement": true,
-      "NSMicrophoneUsageDescription": "Запись голоса для расшифровки на этом Mac"
+      "NSMicrophoneUsageDescription": "Records your voice to transcribe it on this Mac. Запись голоса для расшифровки на этом Mac."
     }
   }
 }

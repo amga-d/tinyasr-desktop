@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+
+	"tinyasr-desktop/internal/i18n"
 )
 
 type Kind int
@@ -125,7 +127,7 @@ func (l *Listener) Start() error {
 		// session tap, в начало очереди, только слушаем
 		tap := tapCreate(1, 0, 1, mask, purego.NewCallback(l.handle), 0)
 		if tap == 0 {
-			ready <- errors.New("нет доступа к клавиатуре (Accessibility)")
+			ready <- errors.New(i18n.T("нет доступа к клавиатуре (Accessibility)", "no keyboard access (Accessibility)"))
 			return
 		}
 		l.tap = tap

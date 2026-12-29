@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"tinyasr-desktop/internal/i18n"
 )
 
 // Session — одно распознавание: Push во время записи, затем Finish или Abort.
@@ -55,7 +57,7 @@ func Start(dir, lang string, live func(draft string)) (*Session, error) {
 		return nil, err
 	}
 	if err := s.cmd.Start(); err != nil {
-		return nil, fmt.Errorf("движок не запустился, выполни engine/build.sh: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("движок не запустился, выполни engine/build.sh", "the engine did not start, run engine/build.sh"), err)
 	}
 	go s.feed(stdin)
 	go s.collect(stdout, live)
