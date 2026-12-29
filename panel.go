@@ -37,6 +37,9 @@ func lineIcon(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 }
 
+// menuIcon — значок строки меню: волна и под ней «asr».
+var menuIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="M3 4.5v2M7 2.5v6M11 1v9M15 3v5M19 4.5v2"/><path stroke-width="1.1" d="M7.7 13.62C6.3 11.82 4.5 13.18 4.5 14.75S6.3 17.68 7.7 15.88M7.9 12.5v4.5M12.7 13.04C10.7 11.82 9.1 14.07 11.2 14.75S11.7 17.68 9.7 16.46M14.5 12.5v4.5M14.5 14.53C15.1 12.5 16.5 12.28 17.5 12.95"/></svg>`))
+
 // trayState — то, что показывает значок.
 type trayState int
 
@@ -56,7 +59,7 @@ func iconPNG(state trayState) (data []byte, template bool) {
 		c = color.NRGBA{R: 255, G: 159, B: 10, A: 255}
 	}
 	var b bytes.Buffer
-	_ = png.Encode(&b, trayIcon.Image(36, 36, c)) // в буфер PNG пишется без ошибок
+	_ = png.Encode(&b, menuIcon.Image(44, 36, c)) // в буфер PNG пишется без ошибок
 	return b.Bytes(), state == stateIdle
 }
 
