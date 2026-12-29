@@ -19,6 +19,7 @@ const (
 	panelW    = 320
 	panelH    = 250 // начальная, дальше окно подгоняется под содержимое
 	lastRunes = 30  // сколько букв последней диктовки показывать
+	repoURL   = "https://github.com/rmay1er/tinyasr-desktop"
 )
 
 var (
@@ -32,6 +33,9 @@ var (
 	downIcon  = lineIcon(`<path d="M5 7l4 4 4-4"/>`)
 	copyIcon  = lineIcon(`<rect x="6.5" y="6.5" width="8.5" height="8.5" rx="2"/><path d="M11.5 4.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v6A1.5 1.5 0 0 0 4 11.5h.5"/>`)
 )
+
+// githubIcon — mark-github из Octicons (MIT).
+var githubIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>`))
 
 func lineIcon(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
@@ -150,8 +154,10 @@ var (
 	keycap = s.Of(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(2),
 		s.Padding(5), s.Radius(6), s.Background(s.RGBA(127, 127, 127, 0.18)),
 		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong))
-	side    = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
-	version = s.Of(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	side     = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
+	version  = s.Of(s.Font("Menlo"), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	repoLink = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
+		s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2)), s.TextColor(s.Palette.Text)))
 )
 
 // iconBtn — кнопка из одного значка; name читает VoiceOver.
@@ -291,8 +297,13 @@ func (a *app) panelView() {
 				})
 			})
 		})
-		ui.Row().Style(s.Justify(s.End)).Children(func() {
-			ui.Text("TinyASR Desktop " + mygo.App.Version()).Style(version)
+		ui.Row().Style(s.Align(s.Center)).Children(func() {
+			ui.Text("tinyasr-desktop v" + mygo.App.Version()).Style(version)
+			ui.Box().Style(grow)
+			click := func() { go mygo.Shell.OpenExternal(repoURL) }
+			ui.ButtonBase().Label("Репозиторий на GitHub").Tooltip("Открыть на GitHub").Style(repoLink).OnClick(click).Children(func() {
+				ui.Icon(githubIcon).Style(s.Width(14), s.Height(14))
+			})
 		})
 	})
 }
