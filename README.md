@@ -46,3 +46,13 @@ tinyasr transcribe voice.m4a --lang ru --json
 
 - Из буфера обмена восстанавливается только текст.
 - Сочетание для записи составляется только из ⌘ ⇧ ⌥ ⌃ fn и F1–F20.
+
+## Лицензия
+
+© 2026 Ruslan. [GNU GPL версии 3](LICENSE): свой вариант можно делать и распространять,
+но только с открытыми исходниками под той же лицензией.
+
+Использует [TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0),
+[Silero VAD](https://github.com/snakers4/silero-vad) (MIT) и
+[MyGo](https://github.com/egoist/mygo) (MIT). Все тексты — в
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
