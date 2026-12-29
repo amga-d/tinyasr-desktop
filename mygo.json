@@ -1,0 +1,13 @@
+{
+  "name": "Voice Tray",
+  "identifier": "local.voice-tray",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": {
+    "entitlements": "entitlements.plist",
+    "infoPlist": {
+      "LSUIElement": true,
+      "NSMicrophoneUsageDescription": "Запись голоса для расшифровки на этом Mac"
+    }
+  }
+}
