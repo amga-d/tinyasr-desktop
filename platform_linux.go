@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,11 +26,16 @@ const (
 	audioInputs = "any format ffmpeg can read (ffmpeg must be installed)."
 	monospace   = "monospace"
 
+	// Иначе при первом запуске панель закрыла бы собой вопрос системы.
+	panelAfterPermissions = true
+
 	// Столько после отпускания сочетания ждём, пока поднимут все его клавиши:
 	// с зажатым Alt вставка стала бы другим шорткатом.
 	releaseDelay = 350 * time.Millisecond
 	// Отступ поп-овера от нижнего края экрана.
 	overlayBottom = 48
+	// Отступ панели от края экрана и верхней строки.
+	panelGap = 8
 )
 
 // Режима «по словам» нет: Wayland складывает набираемое с зажатыми клавишами записи.
@@ -123,23 +129,55 @@ func playCommand(path string) (*exec.Cmd, error) {
 	return nil, errors.New("no sound player found: pw-play, paplay or aplay")
 }
 
+// overlayWidth всегда наибольшая: до первого показа окно не меняет размер, и
+// капсула с текстом обрезалась бы. Лишнее прозрачно и пропускает щелчки.
+func overlayWidth(bool) int { return livePillW + 2*margin }
+
 // overlayPosition — внизу посередине экрана: где текстовый курсор, Wayland не говорит.
 func overlayPosition(width int) (x, y int) {
 	area := mygo.Screen.PrimaryDisplay().WorkArea
 	return area.X + (area.Width-width)/2, area.Y + area.Height - overlayH - overlayBottom
 }
 
+// newPanelWindow — окно без рамки под верхней панелью, у значков: где именно
+// значок, Linux приложениям не говорит.
 func (a *app) newPanelWindow() *mygo.Window {
-	return mygo.NewWindow(mygo.WindowOptions{
-		Title:             "TinyASR Desktop",
-		Width:             panelW,
-		Height:            panelH,
-		FitContent:        true,
-		DisableResize:     true,
-		DisableMaximize:   true,
-		DisableFullScreen: true,
-		Content:           ui.View(a.panelView),
+	area := mygo.Screen.PrimaryDisplay().WorkArea
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title:       "TinyASR Desktop",
+		Width:       panelW,
+		Height:      panelH,
+		Position:    &mygo.Point{X: area.X + area.Width - panelW - panelGap, Y: area.Y + panelGap},
+		Panel:       true,
+		Frameless:   true,
+		Transparent: true,
+		Content:     ui.View(a.panelView),
 	})
+	// Щелчок мимо закрывает панель, как меню.
+	win.OnBlur(func() { win.Close() })
+	return win
+}
+
+// fitPanel подгоняет высоту окна под содержимое: сами это умеют только поп-оверы.
+func (a *app) fitPanel(content ui.Element) {
+	size := content.Size()
+	ui.Watch(func() int { return int(math.Ceil(float64(size.Get().Height))) }, func(height, _ int) {
+		// Не посреди раскладки, которая этот размер и сообщила.
+		go mygo.RunOnMain(func() {
+			if a.panel.win != nil && height > 0 {
+				a.panel.win.SetSize(panelW, height)
+			}
+		})
+	})
+}
+
+// panelTheme: тёмное стекло с голубым акцентом, как на macOS, а не цвета рабочего стола.
+func panelTheme(c *ui.Context) { c.SetTheme(ui.DarkTheme().WithAccent(s.RGB(10, 132, 255))) }
+
+// panelBackground — полупрозрачная карточка. Размыть то, что за окном, GNOME
+// приложениям не даёт, поэтому она плотнее настоящего стекла.
+func panelBackground() s.Attr {
+	return s.Of(s.Background(s.RGBA(18, 30, 52, 0.88)), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)))
 }
 
 // keysLabel — сочетание, как его называет система.
@@ -148,7 +186,14 @@ func (p *panel) keysLabel() string { return triggerLabel(p.trigger.Get()) }
 // triggerLabel убирает лишнее из ответа GNOME вида «Press <Control><Alt>space».
 func triggerLabel(trigger string) string {
 	if i := strings.IndexByte(trigger, '<'); i >= 0 {
-		trigger = strings.NewReplacer("<", "", ">", "+", "Control", "Ctrl").Replace(trigger[i:])
+		trigger = trigger[i:]
+		var mods string
+		for _, m := range [][2]string{{"<Super>", "Super+"}, {"<Control>", "Ctrl+"}, {"<Alt>", "Alt+"}, {"<Shift>", "Shift+"}} {
+			if rest := strings.Replace(trigger, m[0], "", 1); rest != trigger {
+				trigger, mods = rest, mods+m[1]
+			}
+		}
+		trigger = mods + strings.NewReplacer("<", "", ">", "+").Replace(trigger)
 	} else {
 		trigger = strings.TrimPrefix(trigger, "Press ")
 	}

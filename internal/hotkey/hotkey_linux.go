@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,7 +20,12 @@ import (
 const (
 	shortcutID = "record"
 	// DefaultTrigger предлагается системе, окончательно клавиши выбирает пользователь.
-	DefaultTrigger = "CTRL+ALT+space"
+	DefaultTrigger = "LOGO+ALT+space"
+
+	// Столько без повторов значит, что клавиши отпустили.
+	silence = 400 * time.Millisecond
+	// Новое нажатие спустя столько — не автоповтор, а попытка остановить запись.
+	pressAgain = 1500 * time.Millisecond
 )
 
 // Listener через портал GlobalShortcuts сообщает о нажатиях в канал Events.
@@ -31,8 +39,16 @@ type Listener struct {
 	mu      sync.Mutex
 	conn    *portal.Conn
 	session dbus.ObjectPath
-	held    bool
-	retry   time.Duration
+	retry   time.Duration // пауза перед первой попыткой переподключиться
+	quit    chan struct{} // только в тестах: закрыт, когда следить больше не надо
+
+	// Ниже — только для горутины watch.
+	held     bool
+	last     time.Time   // последнее нажатие или повтор
+	released *time.Timer // сработает, если повторы прекратятся
+
+	delay, interval time.Duration // автоповтор
+	repeats         bool
 }
 
 // New: коды клавиш бывают только на macOS.
@@ -47,6 +63,7 @@ func (l *Listener) Start() error {
 	if err != nil {
 		return err
 	}
+	l.delay, l.interval, l.repeats = keyRepeat()
 	go l.watch(signals)
 	return nil
 }
@@ -113,29 +130,103 @@ func triggerOf(list dbus.Variant) (trigger string, ok bool) {
 
 func (l *Listener) watch(signals <-chan *dbus.Signal) {
 	for {
-		for s := range signals {
-			if portal.Gone(s, l.session) {
-				break
-			}
-			l.handle(s)
-		}
+		l.follow(signals)
 		// Отпускания уже не будет: запись не должна идти вечно.
 		if l.held {
 			l.held = false
 			l.send(Event{Kind: Cancel})
 		}
 		l.conn.Close()
-		for {
-			time.Sleep(l.retry)
+		for retry := l.retry; ; retry = min(2*retry, time.Minute) {
+			select {
+			case <-l.quit:
+				return
+			case <-time.After(retry):
+			}
 			next, err := l.bind()
 			if err == nil {
 				signals = next
 				break
 			}
 			log.Print("глобальные клавиши: ", err)
-			l.retry = min(2*l.retry, time.Minute)
 		}
 	}
+}
+
+// follow разбирает сигналы, пока жив сеанс.
+func (l *Listener) follow(signals <-chan *dbus.Signal) {
+	for {
+		var released <-chan time.Time
+		if l.held && l.released != nil {
+			released = l.released.C
+		}
+		select {
+		case s, ok := <-signals:
+			if !ok || portal.Gone(s, l.session) {
+				return
+			}
+			l.handle(s)
+		case <-released:
+			l.release()
+		}
+	}
+}
+
+func (l *Listener) release() {
+	if l.released != nil {
+		l.released.Stop()
+		l.released = nil
+	}
+	if l.held {
+		l.held = false
+		l.send(Event{Kind: Up})
+	}
+}
+
+// pressed обрабатывает нажатие и его автоповторы. GNOME сообщает об отпускании,
+// только если первой подняли основную клавишу, а не модификатор. Зато, пока
+// держат всё сочетание, он повторяет нажатие: повторы кончились — отпустили.
+func (l *Listener) pressed() {
+	now := time.Now()
+	since := now.Sub(l.last)
+	l.last = now
+	if l.held && since > pressAgain {
+		l.release()
+		return
+	}
+	delay, interval, ok := l.delay, l.interval, l.repeats
+	wait := max(silence, 4*interval)
+	if !l.held {
+		l.held = true
+		l.send(Event{Kind: Down})
+		wait = delay + silence
+	}
+	if !ok {
+		return
+	}
+	if l.released == nil {
+		l.released = time.NewTimer(wait)
+	} else {
+		l.released.Reset(wait)
+	}
+}
+
+// keyRepeat — настройки автоповтора GNOME. ok=false, если на повторы нельзя
+// полагаться. Подменяется в тестах.
+var keyRepeat = gnomeKeyRepeat
+
+func gnomeKeyRepeat() (delay, interval time.Duration, ok bool) {
+	if !strings.Contains(os.Getenv("XDG_CURRENT_DESKTOP"), "GNOME") {
+		return 0, 0, false
+	}
+	get := func(key string) string {
+		out, _ := exec.Command("gsettings", "get", "org.gnome.desktop.peripherals.keyboard", key).Output()
+		return strings.TrimPrefix(strings.TrimSpace(string(out)), "uint32 ")
+	}
+	d, err1 := strconv.Atoi(get("delay"))
+	i, err2 := strconv.Atoi(get("repeat-interval"))
+	return time.Duration(d) * time.Millisecond, time.Duration(i) * time.Millisecond,
+		get("repeat") == "true" && err1 == nil && err2 == nil
 }
 
 func (l *Listener) handle(s *dbus.Signal) {
@@ -144,15 +235,12 @@ func (l *Listener) handle(s *dbus.Signal) {
 	}
 	switch s.Name {
 	case portal.GlobalShortcuts + ".Activated":
-		// Пока клавишу держат, она может повторяться.
-		if s.Body[1] == shortcutID && !l.held {
-			l.held = true
-			l.send(Event{Kind: Down})
+		if s.Body[1] == shortcutID {
+			l.pressed()
 		}
 	case portal.GlobalShortcuts + ".Deactivated":
-		if s.Body[1] == shortcutID && l.held {
-			l.held = false
-			l.send(Event{Kind: Up})
+		if s.Body[1] == shortcutID {
+			l.release()
 		}
 	case portal.GlobalShortcuts + ".ShortcutsChanged":
 		if trigger, ok := triggerOf(dbus.MakeVariant(s.Body[1])); ok {

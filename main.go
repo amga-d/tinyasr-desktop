@@ -90,10 +90,10 @@ func main() {
 		go autoUpdate(func(v string) {
 			mygo.RunOnMain(func() { a.panel.update.Set(v) })
 		})
-		go a.listen()
+		go a.listen(firstRun)
 		// Клик по приложению, которое уже запущено: без этого ничего не видно.
 		mygo.App.OnActivate(func(bool) { a.showPanel() })
-		if firstRun {
+		if firstRun && !panelAfterPermissions {
 			// Значку в строке меню нужно мгновение, чтобы встать на место.
 			time.AfterFunc(time.Second, func() { mygo.RunOnMain(a.showPanel) })
 		}
@@ -104,13 +104,16 @@ func main() {
 }
 
 // listen ждёт разрешений и начинает следить за клавишами.
-func (a *app) listen() {
+func (a *app) listen(firstRun bool) {
 	a.allow()
 	if err := a.keys.Start(); err != nil {
 		a.fail(err)
 		return
 	}
 	a.status(stateIdle, "")
+	if firstRun && panelAfterPermissions {
+		mygo.RunOnMain(a.showPanel)
+	}
 	a.run()
 }
 

@@ -26,6 +26,9 @@ const (
 	audioInputs = `wav, m4a, mp3, aiff, caf, flac, mp4.
             Other formats (for example ogg) need ffmpeg installed.`
 	monospace = "Menlo"
+
+	// При первом запуске панель открывается сразу.
+	panelAfterPermissions = false
 )
 
 var modeCodes = []string{config.ModeNormal, config.ModePreview, config.ModeWords}
@@ -64,6 +67,14 @@ func (a *app) insert(text string, _ time.Time) error { return paste.Text(text) }
 
 func playCommand(path string) (*exec.Cmd, error) { return exec.Command("afplay", path), nil }
 
+// overlayWidth — ширина окна под капсулу, с текстом или без.
+func overlayWidth(live bool) int {
+	if live {
+		return livePillW + 2*margin
+	}
+	return pillW + 2*margin
+}
+
 // overlayPosition ставит поп-овер над текстовым курсором, а если его не видно — у мыши.
 func overlayPosition(width int) (x, y int) {
 	var top, bottom int
@@ -95,6 +106,15 @@ func (a *app) newPanelWindow() *mygo.Window {
 		Content:    ui.View(a.panelView),
 	})
 }
+
+// fitPanel: поп-овер сам принимает размер содержимого.
+func (a *app) fitPanel(ui.Element) {}
+
+// panelTheme: на macOS тема системная.
+func panelTheme(*ui.Context) {}
+
+// panelBackground — фон, если система не рисует стекло.
+func panelBackground() s.Attr { return s.Background(s.Palette.Surface) }
 
 // keysLabel — сочетание одной строкой.
 func (p *panel) keysLabel() string { return hotkey.Label(p.keys.Get()) }

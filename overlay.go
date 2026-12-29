@@ -26,6 +26,10 @@ var (
 // writeSound кладёт звук в папку данных: проигрыватели играют только файлы.
 func writeSound(dir, name string, data []byte) (string, error) {
 	path := filepath.Join(dir, name)
+	// При первом запуске папки ещё нет.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return path, err
+	}
 	return path, os.WriteFile(path, data, 0o600)
 }
 
@@ -76,7 +80,7 @@ func newOverlay() *overlay {
 		Transparent:   true,
 		DisableFocus:  true,
 		DisableShadow: true,
-		Width:         pillW + 2*margin,
+		Width:         overlayWidth(false),
 		Height:        overlayH,
 		Content:       ui.View(o.view.build),
 	})
@@ -87,10 +91,7 @@ func newOverlay() *overlay {
 // show показывает поп-овер.
 // level возвращает громкость микрофона от 0 до 1; live оставляет место под текст.
 func (o *overlay) show(level func() float32, live bool) {
-	width := pillW + 2*margin
-	if live {
-		width = livePillW + 2*margin
-	}
+	width := overlayWidth(live)
 	x, y := overlayPosition(width)
 	mygo.RunOnMain(func() {
 		o.gen++

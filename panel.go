@@ -231,6 +231,7 @@ func (p *panel) header() {
 func (a *app) panelView() {
 	p := a.panel
 	c := ui.Current()
+	panelTheme(c)
 	c.Root().Style(s.Background(s.Transparent))
 	vibrant := c.Vibrancy()
 
@@ -247,11 +248,11 @@ func (a *app) panelView() {
 		}
 	})
 
-	ui.Column().Style(s.Dynamic(func() s.Attr {
+	content := ui.Column().Style(s.Dynamic(func() s.Attr {
 		if vibrant.Get() {
 			return box
 		}
-		return s.Of(box, s.Background(s.Palette.Surface))
+		return s.Of(box, panelBackground())
 	})).Children(func() {
 		p.header()
 		ui.Segmented(p.mode, modeNames()...).
@@ -312,4 +313,5 @@ func (a *app) panelView() {
 			})
 		})
 	})
+	a.fitPanel(content)
 }

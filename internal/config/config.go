@@ -40,7 +40,7 @@ func Dir() (string, error) {
 }
 
 func Load(dir string) (Config, error) {
-	c := Config{Lang: "ru", Mode: ModeNormal}
+	c := Config{Lang: DefaultLang(), Mode: ModeNormal}
 	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err != nil {
 		c.Keys = []uint16{DefaultKey}

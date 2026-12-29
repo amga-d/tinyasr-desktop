@@ -15,5 +15,18 @@
       "LSUIElement": true,
       "NSMicrophoneUsageDescription": "Records your voice to transcribe it on this Mac. Запись голоса для расшифровки на этом Mac."
     }
+  },
+  "linux": {
+    "maintainer": "Ruslan <11348902+rmay1er@users.noreply.github.com>",
+    "comment": "Offline push-to-talk dictation",
+    "categories": ["Utility", "Accessibility"],
+    "webview": false,
+    "command": "tinyasr",
+    "depends": {
+      "deb": ["wl-clipboard"],
+      "rpm": ["wl-clipboard"],
+      "arch": ["wl-clipboard"]
+    },
+    "formats": ["deb", "rpm"]
   }
 }

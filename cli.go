@@ -111,7 +111,7 @@ func transcribeCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 	cfg, err := config.Load(dir)
 	if err != nil {
-		cfg.Lang = "ru"
+		cfg.Lang = config.DefaultLang()
 	}
 
 	fs := flag.NewFlagSet("transcribe", flag.ContinueOnError)
