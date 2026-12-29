@@ -77,6 +77,14 @@ Settings are stored in `~/Library/Application Support/tinyasr-desktop/`.
 - A record shortcut can use ⌘ ⇧ ⌥ ⌃ fn and F1–F20 only.
 - The CLI reads the whole file into memory, so very long recordings need a lot of it.
 
+## Roadmap
+
+- [ ] CLI for Windows and Linux
+- [ ] Desktop app for Windows
+- [ ] Desktop app for Linux (X11 first; Wayland restricts global keys and typing into other apps)
+
+Today the app runs on macOS only.
+
 ## Build from source
 
 You need Go 1.27+, Rust (`cargo`), `git` and the Xcode Command Line Tools.
