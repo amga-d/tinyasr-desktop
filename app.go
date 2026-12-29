@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo"
+
 	"voice-tray/internal/asr"
 	"voice-tray/internal/config"
 	"voice-tray/internal/hotkey"
@@ -61,9 +63,9 @@ func (a *app) run() {
 				a.abort(cur)
 				cur = nil
 			case e.Kind == hotkey.Captured:
-				a.cfg.Key = e.Code
+				a.cfg.Keys = e.Codes
 				a.save()
-				a.showKey(e.Code)
+				mygo.RunOnMain(func() { a.panel.keyCaptured(e.Codes) })
 			}
 		}
 	}
@@ -90,7 +92,7 @@ func (a *app) begin() *take {
 		a.fail(err)
 		return nil
 	}
-	a.status("🔴", "Запись…")
+	a.status(stateRecording, "")
 	return &take{session: s, rec: rec, started: time.Now(), mode: mode, clicked: clicked}
 }
 
@@ -123,7 +125,7 @@ func (a *app) abort(t *take) {
 	_ = t.rec.Stop()
 	t.session.Abort()
 	a.over.hide()
-	a.status(iconIdle, "Готов")
+	a.status(stateIdle, "")
 }
 
 func (a *app) finish(t *take) {
@@ -131,7 +133,7 @@ func (a *app) finish(t *take) {
 		a.abort(t)
 		return
 	}
-	a.status("⏳", "Распознаю…")
+	a.status(stateIdle, "")
 	if err := t.rec.Stop(); err != nil {
 		log.Print(err)
 	}
@@ -147,6 +149,9 @@ func (a *app) finish(t *take) {
 		a.fail(err)
 		return
 	}
+	if text != "" {
+		mygo.RunOnMain(func() { a.panel.last.Set(text) })
+	}
 	// В режиме «по словам» текст уже в поле.
 	if t.mode != config.ModeWords && text != "" {
 		if err := paste.Text(text); err != nil {
@@ -154,7 +159,7 @@ func (a *app) finish(t *take) {
 			return
 		}
 	}
-	a.status(iconIdle, "Готов")
+	a.status(stateIdle, "")
 }
 
 func (a *app) save() {
@@ -165,5 +170,5 @@ func (a *app) save() {
 
 func (a *app) fail(err error) {
 	log.Print(err)
-	a.status("⚠️", err.Error())
+	a.status(stateWarning, err.Error())
 }

@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -20,9 +21,10 @@ const (
 )
 
 type Config struct {
-	Key  uint16 `json:"key"`
-	Lang string `json:"lang"`
-	Mode string `json:"mode"`
+	Keys []uint16 `json:"keys"` // коды клавиш, которые надо держать вместе
+	Lang string   `json:"lang"`
+	Mode string   `json:"mode"`
+	Key  uint16   `json:"key,omitempty"` // старый формат: одна клавиша
 }
 
 // Dir возвращает папку данных приложения.
@@ -35,18 +37,23 @@ func Dir() (string, error) {
 }
 
 func Load(dir string) (Config, error) {
-	c := Config{Key: DefaultKey, Lang: "ru", Mode: ModeNormal}
+	c := Config{Lang: "ru", Mode: ModeNormal}
 	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return c, nil
-	}
 	if err != nil {
+		c.Keys = []uint16{DefaultKey}
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
 		return c, err
 	}
 	err = json.Unmarshal(b, &c)
 	if c.Mode != ModePreview && c.Mode != ModeWords {
 		c.Mode = ModeNormal
 	}
+	if len(c.Keys) == 0 {
+		c.Keys = []uint16{cmp.Or(c.Key, DefaultKey)}
+	}
+	c.Key = 0
 	return c, err
 }
 

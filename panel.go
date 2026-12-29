@@ -1,0 +1,291 @@
+package main
+
+import (
+	"bytes"
+	"image/color"
+	"image/png"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"voice-tray/internal/config"
+	"voice-tray/internal/hotkey"
+)
+
+const (
+	panelW    = 320
+	panelH    = 250 // начальная, дальше окно подгоняется под содержимое
+	lastRunes = 30  // сколько букв последней диктовки показывать
+)
+
+var (
+	modeCodes  = []string{config.ModeNormal, config.ModePreview, config.ModeWords}
+	modeLabels = []string{"Обычный", "Живой", "По словам"}
+	langCodes  = []string{"ru", "en", "uk"}
+	langNames  = map[string]string{"ru": "Русский", "en": "English", "uk": "Українська"}
+
+	trayIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 7.5v3M5.5 5v8M9 2.5v13M12.5 5.5v7M16 7.5v3"/></svg>`))
+	powerIcon = lineIcon(`<path d="M9 2.5v6M5.3 4.8a6 6 0 1 0 7.4 0"/>`)
+	downIcon  = lineIcon(`<path d="M5 7l4 4 4-4"/>`)
+	copyIcon  = lineIcon(`<rect x="6.5" y="6.5" width="8.5" height="8.5" rx="2"/><path d="M11.5 4.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v6A1.5 1.5 0 0 0 4 11.5h.5"/>`)
+)
+
+func lineIcon(body string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+}
+
+// trayState — то, что показывает значок.
+type trayState int
+
+const (
+	stateIdle trayState = iota
+	stateRecording
+	stateWarning
+)
+
+// iconPNG рисует значок. Обычный — шаблон: macOS сама красит его под строку меню.
+func iconPNG(state trayState) (data []byte, template bool) {
+	var c color.Color = color.Black
+	switch state {
+	case stateRecording:
+		c = color.NRGBA{R: 255, G: 69, B: 58, A: 255}
+	case stateWarning:
+		c = color.NRGBA{R: 255, G: 159, B: 10, A: 255}
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, trayIcon.Image(36, 36, c)) // в буфер PNG пишется без ошибок
+	return b.Bytes(), state == stateIdle
+}
+
+// panel — окно под значком. Сигналы меняются только на главном потоке.
+type panel struct {
+	win *mygo.Window
+
+	message   *ui.Signal[string] // пусто, когда всё в порядке
+	keys      *ui.Signal[[]uint16]
+	capturing *ui.Signal[bool]
+	mode      *ui.Signal[int]
+	lang      *ui.Signal[string]
+	last      *ui.Signal[string]
+
+	captured time.Time // когда закончилось назначение клавиши
+}
+
+func newPanel(cfg config.Config) *panel {
+	mode := 0
+	for i, code := range modeCodes {
+		if code == cfg.Mode {
+			mode = i
+		}
+	}
+	return &panel{
+		message:   ui.NewSignal("Запуск…"),
+		keys:      ui.NewSignalFunc(cfg.Keys, slices.Equal),
+		capturing: ui.NewSignal(false),
+		mode:      ui.NewSignal(mode),
+		lang:      ui.NewSignal(cfg.Lang),
+		last:      ui.NewSignal(""),
+	}
+}
+
+// keyCaptured вызывается на главном потоке, когда клавиша назначена или отменена.
+func (p *panel) keyCaptured(codes []uint16) {
+	p.keys.Set(codes)
+	p.capturing.Set(false)
+	p.captured = time.Now()
+}
+
+func (a *app) togglePanel() {
+	p := a.panel
+	if p.win != nil {
+		p.win.Close()
+		return
+	}
+	p.win = mygo.NewFlyout(mygo.FlyoutOptions{
+		Tray:       a.tray,
+		Placement:  mygo.PlacementBottom,
+		Gap:        4,
+		Width:      panelW,
+		Height:     panelH,
+		FitContent: true,
+		Focusable:  true,
+		Shadow:     true,
+		Popover:    true,
+		Content:    ui.View(a.panelView),
+	})
+	p.win.OnClosed(func() {
+		p.win = nil
+		// Иначе следующий нажатый модификатор молча стал бы клавишей записи.
+		if p.capturing.Peek() {
+			p.capturing.Set(false)
+			a.keys.CancelCapture()
+		}
+	})
+}
+
+var (
+	box     = s.Of(s.Width(panelW), s.Padding(12), s.Gap(10))
+	row     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10))
+	card    = s.Of(s.Padding(4), s.Radius(10), s.Background(s.RGBA(127, 127, 127, 0.12)))
+	setting = s.Of(row, s.Padding(5))
+	grow    = s.Grow(1)
+	label   = s.Of(s.Grow(1), s.Padding(6))
+	heading = s.Of(s.FontSize(14), s.FontWeight(s.Bold))
+	hint    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+
+	badge = s.Of(s.Width(34), s.Height(34), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.RGBA(10, 132, 255, 0.18)), s.TextColor(s.Palette.Accent))
+	iconButton = s.Of(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
+		s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2)), s.TextColor(s.Palette.Text)))
+	picker = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(4), s.Radius(8),
+		s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2))))
+	keyRow = s.Of(s.Direction(s.Horizontal), s.Gap(4), s.Padding(2), s.Radius(8),
+		s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2))))
+	keycap = s.Of(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(2),
+		s.Padding(5), s.Radius(6), s.Background(s.RGBA(127, 127, 127, 0.18)),
+		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong))
+	side = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
+)
+
+// iconBtn — кнопка из одного значка; name читает VoiceOver.
+func iconBtn(icon *ui.SVG, name string, click func()) {
+	ui.ButtonBase().Label(name).Tooltip(name).Style(iconButton).OnClick(click).Children(func() {
+		ui.Icon(icon).Style(s.Width(16), s.Height(16))
+	})
+}
+
+// shortcut — кнопка с клавишами; по клику назначается новое сочетание.
+func (a *app) shortcut() {
+	p := a.panel
+	click := func() {
+		p.capturing.Set(true)
+		a.keys.Capture()
+	}
+	ui.ButtonBase().Label("Изменить сочетание").Style(keyRow).OnClick(click).Children(func() {
+		ui.Show(p.capturing.Get, func() {
+			ui.Box().Style(keycap).Children(func() { ui.Text("Нажми…").Style(hint) })
+		})
+		ui.Show(func() bool { return !p.capturing.Get() }, func() {
+			ui.For(p.keys, func(code uint16) uint16 { return code }, func(code uint16) {
+				k := hotkey.Info(code)
+				ui.Box().Style(keycap).Children(func() {
+					ui.Text(k.Symbol).Style(s.FontSize(13))
+					if k.Side != "" {
+						ui.Text(k.Side).Style(side)
+					}
+				})
+			})
+		})
+	})
+}
+
+// langPicker открывает системное меню: оно стеклянное, как панель,
+// в отличие от выпадающего списка native UI.
+func (a *app) langPicker() {
+	p := a.panel
+	click := func() {
+		items := make([]*mygo.MenuItem, len(langCodes))
+		for i, code := range langCodes {
+			items[i] = &mygo.MenuItem{
+				Label:   langNames[code],
+				Type:    mygo.MenuItemRadio,
+				Checked: p.lang.Peek() == code,
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					mygo.RunOnMain(func() { p.lang.Set(code) })
+				},
+			}
+		}
+		menu, win := mygo.NewMenu(items), p.win
+		// Popup ждёт закрытия меню, поэтому не из обработчика клика.
+		go mygo.RunOnMain(func() { menu.Popup(win) })
+	}
+	ui.ButtonBase().Label("Язык").Style(picker).OnClick(click).Children(func() {
+		ui.Text(func() string { return langNames[p.lang.Get()] })
+		ui.Icon(downIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+// header — значок, название, состояние и выход.
+func (p *panel) header() {
+	ui.Row().Style(row).Children(func() {
+		ui.Column().Style(badge).Children(func() {
+			ui.Icon(trayIcon).Style(s.Width(20), s.Height(20))
+		})
+		ui.Column().Style(grow, s.Gap(1)).Children(func() {
+			ui.Text("Voice Tray").Style(heading)
+			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Box().Style(s.Dynamic(func() s.Attr {
+					color := s.Palette.Success
+					if p.message.Get() != "" {
+						color = s.Palette.Warning
+					}
+					return s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(color))
+				}))
+				ui.Text(func() string {
+					if m := p.message.Get(); m != "" {
+						return m
+					}
+					return "Зажми " + hotkey.Label(p.keys.Get()) + " и говори"
+				}).Style(hint, grow)
+			})
+		})
+		iconBtn(powerIcon, "Выход", mygo.App.Quit)
+	})
+}
+
+func (a *app) panelView() {
+	p := a.panel
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
+	vibrant := c.Vibrancy()
+
+	ui.Watch(p.mode.Get, func(v, _ int) {
+		go func() { a.modes <- modeCodes[v] }()
+	})
+	ui.Watch(p.lang.Get, func(v, _ string) {
+		go func() { a.langs <- v }()
+	})
+	// Esc при назначении клавиши отменяет назначение, а не закрывает панель.
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if !p.capturing.Peek() && time.Since(p.captured) > 300*time.Millisecond && p.win != nil {
+			p.win.Close()
+		}
+	})
+
+	ui.Column().Style(s.Dynamic(func() s.Attr {
+		if vibrant.Get() {
+			return box
+		}
+		return s.Of(box, s.Background(s.Palette.Surface))
+	})).Children(func() {
+		p.header()
+		ui.Segmented(p.mode, modeLabels...).FillEqually().Label("Режим")
+		ui.Column().Style(card).Children(func() {
+			ui.Row().Style(setting).Children(func() {
+				ui.Text("Язык").Style(label)
+				a.langPicker()
+			})
+			ui.Divider()
+			ui.Row().Style(setting).Children(func() {
+				ui.Text("Клавиши записи").Style(label)
+				a.shortcut()
+			})
+		})
+		ui.Show(func() bool { return p.last.Get() != "" }, func() {
+			ui.Column().Style(card).Children(func() {
+				ui.Row().Style(setting).Children(func() {
+					ui.Text(func() string {
+						if r := []rune(p.last.Get()); len(r) > lastRunes {
+							return string(r[:lastRunes]) + "…"
+						}
+						return p.last.Get()
+					}).Style(label)
+					iconBtn(copyIcon, "Копировать", func() { mygo.Clipboard.WriteText(p.last.Peek()) })
+				})
+			})
+		})
+	})
+}

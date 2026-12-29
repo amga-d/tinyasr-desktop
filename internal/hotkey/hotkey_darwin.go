@@ -1,10 +1,11 @@
-// Package hotkey следит за одной клавишей через CGEventTap.
+// Package hotkey следит за клавишей или сочетанием через CGEventTap.
 package hotkey
 
 import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/ebitengine/purego"
@@ -13,16 +14,16 @@ import (
 type Kind int
 
 const (
-	Down     Kind = iota // клавишу зажали
-	Up                   // отпустили
+	Down     Kind = iota // сочетание зажали целиком
+	Up                   // отпустили хотя бы одну его клавишу
 	Cancel               // пока держали, нажали другую: это был шорткат
-	Captured             // режим назначения: пойманная клавиша в Code
+	Captured             // режим назначения: пойманное сочетание в Codes
 	Click                // пока держали, щёлкнули мышью: курсор мог переехать
 )
 
 type Event struct {
-	Kind Kind
-	Code uint16
+	Kind  Kind
+	Codes []uint16
 }
 
 const (
@@ -79,33 +80,36 @@ func load() {
 	commonModes = deref(sym)
 }
 
-// Listener сообщает о нажатиях выбранной клавиши в канал Events.
+// Listener сообщает о нажатиях выбранного сочетания в канал Events.
 type Listener struct {
 	Events chan Event
 
 	mu      sync.Mutex
-	code    uint16
+	codes   []uint16
+	pressed map[uint16]bool // какие из известных клавиш сейчас зажаты
 	held    bool
 	capture bool
+	caught  []uint16 // набранное в режиме назначения
 	tap     uintptr
 }
 
-func New(code uint16) *Listener {
-	return &Listener{Events: make(chan Event, 16), code: code}
+func New(codes []uint16) *Listener {
+	return &Listener{Events: make(chan Event, 16), codes: codes, pressed: map[uint16]bool{}}
 }
 
-// SetKey меняет отслеживаемую клавишу.
-func (l *Listener) SetKey(code uint16) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.code, l.held = code, false
-}
-
-// Capture: следующий модификатор или F-клавиша придёт событием Captured, Esc отменяет.
+// Capture: зажатые вместе модификаторы и F-клавиши придут событием Captured,
+// как только первую из них отпустят. Esc отменяет.
 func (l *Listener) Capture() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.capture, l.held = true, false
+	l.capture, l.caught, l.held = true, nil, false
+}
+
+// CancelCapture прерывает назначение клавиши без события.
+func (l *Listener) CancelCapture() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.capture = false
 }
 
 // Start создаёт перехватчик. Без разрешения Accessibility возвращает ошибку.
@@ -164,20 +168,23 @@ func (l *Listener) handle(_ uintptr, typ uint32, event, _ uintptr) uintptr {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// Флаги несут состояние всех модификаторов: пропущенное отпускание не залипнет.
+	if typ == typeFlagsChanged {
+		flags := getFlags(event)
+		for c, m := range modifierFlags {
+			l.pressed[c] = flags&m != 0
+		}
+	} else {
+		l.pressed[code] = down
+	}
+
+	_, known := keys[code]
 	switch {
 	case l.capture:
-		if !down {
-			break
-		}
-		if code == keyEscape {
-			l.capture = false
-			l.send(Event{Kind: Captured, Code: l.code})
-		} else if _, ok := names[code]; ok {
-			l.capture, l.code = false, code
-			l.send(Event{Kind: Captured, Code: code})
-		}
-	case code == l.code:
-		if down && !l.held {
+		l.collect(code, down, known)
+	case slices.Contains(l.codes, code):
+		all := !slices.ContainsFunc(l.codes, func(c uint16) bool { return !l.pressed[c] })
+		if down && all && !l.held {
 			l.held = true
 			l.send(Event{Kind: Down})
 		} else if !down && l.held {
@@ -189,6 +196,21 @@ func (l *Listener) handle(_ uintptr, typ uint32, event, _ uintptr) uintptr {
 		l.send(Event{Kind: Cancel})
 	}
 	return event
+}
+
+// collect набирает сочетание в режиме назначения.
+func (l *Listener) collect(code uint16, down, known bool) {
+	switch {
+	case down && code == keyEscape:
+		l.capture = false
+		l.send(Event{Kind: Captured, Codes: l.codes})
+	case down && known && !slices.Contains(l.caught, code):
+		l.caught = append(l.caught, code)
+	case !down && slices.Contains(l.caught, code):
+		sortCodes(l.caught)
+		l.capture, l.codes = false, l.caught
+		l.send(Event{Kind: Captured, Codes: l.codes})
+	}
 }
 
 // send не блокирует: колбэк перехватчика должен отвечать быстро.

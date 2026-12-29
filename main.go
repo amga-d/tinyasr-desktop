@@ -13,8 +13,6 @@ import (
 	"voice-tray/internal/hotkey"
 )
 
-const iconIdle = "🎙"
-
 type app struct {
 	dir   string
 	cfg   config.Config
@@ -26,8 +24,7 @@ type app struct {
 
 	soundStart, soundStop string
 
-	statusItem, keyItem *mygo.MenuItem
-	menu                *mygo.Menu
+	panel *panel
 }
 
 func main() {
@@ -39,7 +36,7 @@ func main() {
 	if err != nil {
 		log.Print("config.json не прочитан, беру настройки по умолчанию: ", err)
 	}
-	a := &app{dir: dir, cfg: cfg, keys: hotkey.New(cfg.Key), langs: make(chan string, 1), modes: make(chan string, 1)}
+	a := &app{dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), panel: newPanel(cfg)}
 
 	if a.soundStart, err = writeSound(dir, "start.wav", startWAV); err != nil {
 		log.Print(err)
@@ -73,80 +70,36 @@ func (a *app) listen() {
 		}
 	}
 	for !permissionflow.Allowed(permissionflow.Accessibility) {
-		a.status("⚠️", "Выдай доступ Accessibility в настройках")
+		a.status(stateWarning, "Выдай доступ Accessibility в настройках")
 		time.Sleep(2 * time.Second)
 	}
 	if err := a.keys.Start(); err != nil {
 		a.fail(err)
 		return
 	}
-	a.status(iconIdle, "Готов")
+	a.status(stateIdle, "")
 	a.run()
 }
 
 func (a *app) buildTray() error {
-	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "voice-tray", Title: iconIdle})
+	icon, template := iconPNG(stateIdle)
+	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "voice-tray", Icon: icon, IconIsTemplate: template})
 	if err != nil {
 		return err
 	}
 	a.tray = tray
-	a.statusItem = &mygo.MenuItem{Label: "Запуск…", Disabled: true}
-	a.keyItem = &mygo.MenuItem{
-		Label: keyLabel(a.cfg.Key),
-		Click: func(*mygo.MenuItem, *mygo.Window) {
-			a.keys.Capture()
-			a.keyItem.Label = "Нажми новую клавишу (Esc — отмена)"
-			a.status("⌨️", "Жду клавишу")
-		},
-	}
-	var langs []*mygo.MenuItem
-	for _, l := range []struct{ code, label string }{{"ru", "Русский"}, {"en", "English"}, {"uk", "Українська"}} {
-		langs = append(langs, &mygo.MenuItem{
-			Label:   l.label,
-			Type:    mygo.MenuItemRadio,
-			Checked: a.cfg.Lang == l.code,
-			Click:   func(*mygo.MenuItem, *mygo.Window) { go func() { a.langs <- l.code }() },
-		})
-	}
-	var modes []*mygo.MenuItem
-	for _, m := range []struct{ code, label string }{
-		{config.ModeNormal, "Обычный"},
-		{config.ModePreview, "Живой поп-овер"},
-		{config.ModeWords, "Печатать по словам"},
-	} {
-		modes = append(modes, &mygo.MenuItem{
-			Label:   m.label,
-			Type:    mygo.MenuItemRadio,
-			Checked: a.cfg.Mode == m.code,
-			Click:   func(*mygo.MenuItem, *mygo.Window) { go func() { a.modes <- m.code }() },
-		})
-	}
-	a.menu = mygo.NewMenu([]*mygo.MenuItem{
-		a.statusItem,
-		{Type: mygo.MenuItemSeparator},
-		a.keyItem,
-		{Label: "Язык", Submenu: langs},
-		{Label: "Режим", Submenu: modes},
-		{Type: mygo.MenuItemSeparator},
-		{Label: "Выход", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-	})
-	tray.SetMenu(a.menu)
+	tray.SetAccessibilityLabel("Voice Tray")
+	tray.OnClick(a.togglePanel)
 	return nil
 }
 
-func keyLabel(code uint16) string {
-	return "Клавиша: " + hotkey.Name(code) + " (изменить…)"
-}
-
-func (a *app) status(icon, text string) {
+// status красит значок и пишет в панели, что не так.
+func (a *app) status(state trayState, message string) {
+	icon, template := iconPNG(state)
 	mygo.RunOnMain(func() {
-		a.tray.SetTitle(icon)
-		a.statusItem.Label = text
-		a.tray.SetMenu(a.menu)
+		if err := a.tray.SetIcon(icon, template); err != nil {
+			log.Print(err)
+		}
+		a.panel.message.Set(message)
 	})
-}
-
-func (a *app) showKey(code uint16) {
-	mygo.RunOnMain(func() { a.keyItem.Label = keyLabel(code) })
-	a.status(iconIdle, "Готов")
 }
