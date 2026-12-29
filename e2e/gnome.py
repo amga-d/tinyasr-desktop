@@ -6,10 +6,11 @@ the desktop you are using is not touched. Holds the record keys, plays a speech
 sample into the microphone and checks that the text lands in a text editor.
 
     ./engine/build.sh && mygo build -platform linux/amd64
-    python3 e2e/gnome.py [--keep DIR] [--extension | --words]
+    python3 e2e/gnome.py [--keep DIR] [--extension | --words | --hold]
 
 DIR gets the logs and screenshots. --extension tests the top bar button of the
-GNOME extension instead of dictation, --words the "by word" mode.
+GNOME extension instead of dictation, --words the "by word" mode with
+taps, --hold the same mode with a single key held down.
 
 Needs gnome-shell, xdg-desktop-portal-gnome, gnome-text-editor, wl-clipboard,
 pipewire, wireplumber, python3-gi and gir1.2-vte-2.91. Uses about 1 GB of memory.
@@ -49,10 +50,10 @@ def outside():
     system_bus = subprocess.Popen(["dbus-daemon", "--nofork", "--config-file=" + os.path.join(tmp, "system.conf")])
     log = open(os.path.join(out, "session.log"), "w")
     p = subprocess.Popen(["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside",
-                          *(a for a in sys.argv if a in ("--extension", "--words"))],
+                          *(a for a in sys.argv if a in ("--extension", "--words", "--hold"))],
                          env=env, start_new_session=True, stderr=log)
     try:
-        code = p.wait(timeout=170)
+        code = p.wait(timeout=240)
     except subprocess.TimeoutExpired:
         code = "timeout"
     finally:
@@ -145,6 +146,12 @@ def inside():
         subprocess.run([APP, "gnome-extension", "install"], check=True)
         picture = "file://" + os.path.join(ROOT, "docs/hero.jpg")
         subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", picture], check=True)
+    if "--hold" in sys.argv:
+        # F9, as if chosen in the settings before.
+        base = "org.gnome.settings-daemon.global-shortcuts"
+        subprocess.run(["gsettings", "set", base, "applications", "['tinyasr-desktop']"], check=True)
+        subprocess.run(["gsettings", "set", f"{base}.application:/org/gnome/settings-daemon/global-shortcuts/tinyasr-desktop/",
+                        "shortcuts", "[('record', {'shortcuts': <['F9']>, 'description': <'Hold to dictate'>})]"], check=True)
     spawn("shell", "gnome-shell", "--headless", "--unsafe-mode", "--wayland-display", "tasr-e2e",
           "--virtual-monitor", "1280x800")
     wait("GNOME Shell", lambda: shell("Main.layoutManager._startingUp") == "false", 60)
@@ -198,7 +205,7 @@ def inside():
     config = os.path.join(os.environ["HOME"], ".config/tinyasr-desktop")
     os.makedirs(config)
     with open(config + "/config.json", "w") as f:
-        f.write('{"lang": "en", "mode": "%s"}' % ("words" if "--words" in sys.argv else "preview"))
+        f.write('{"lang": "en", "mode": "%s"}' % ("words" if {"--words", "--hold"} & set(sys.argv) else "preview"))
     spawn("app", APP)
     def panel_shown():
         return shell("global.get_window_actors().filter(a => a.visible && a.meta_window.get_title() === "
@@ -283,10 +290,11 @@ def inside():
     time.sleep(0.5)
     click(wait("Share", lambda: find(PORTAL, Atspi.Role.BUTTON, "Share")))
     step("allowed pasting")
-    add = wait("the shortcut dialog", lambda: find(SHORTCUTS, Atspi.Role.BUTTON, "Add"), 30)
-    time.sleep(1)
-    shot("dialog-shortcut")
-    click(add)
+    if "--hold" not in sys.argv:
+        add = wait("the shortcut dialog", lambda: find(SHORTCUTS, Atspi.Role.BUTTON, "Add"), 30)
+        time.sleep(1)
+        shot("dialog-shortcut")
+        click(add)
     wait("the panel", lambda: "tinyasr" in focused().lower())
     time.sleep(1)
     shot("panel")
@@ -342,11 +350,16 @@ def inside():
             key(c, False)
             time.sleep(0.03)
 
-    if "--words" in sys.argv:
+    by_word = {"--words", "--hold"} & set(sys.argv)
+    if by_word:
+        F9, hold = 67, "--hold" in sys.argv
         # A tap starts, the text grows while the speech plays, a tap stops.
         subprocess.run(["wl-copy", "было в буфере"], check=True)
         wait("the editor to have the focus again", lambda: "text" in focused().lower().split("|")[0])
-        chord((META, ALT, SPACE))
+        if hold:
+            key(F9, True)
+        else:
+            chord((META, ALT, SPACE))
         time.sleep(1.5)
         play = subprocess.Popen(["paplay", "--device=speaker", SPEECH])
         drafts = []
@@ -361,7 +374,10 @@ def inside():
         if len(drafts) < 3:
             fail("the text did not grow during the speech")
         time.sleep(0.5)
-        chord((SPACE, ALT, META))
+        if hold:
+            key(F9, False)
+        else:
+            chord((SPACE, ALT, META))
         wait("the whole text", lambda: "ask what you can do for your country" in editor_text().lower())
         time.sleep(1.5)
         final = editor_text()
@@ -370,6 +386,42 @@ def inside():
             fail("the text is garbled")
         if clipboard() != "было в буфере":
             fail(f"the clipboard was not restored: {clipboard()!r}")
+
+        # Stopping while words are being typed, at different moments.
+        def recording():
+            return shell("global.get_window_actors().filter(a => a.visible && /tinyasr/i.test("
+                         "a.meta_window.get_wm_class())).length") != "0"
+        stuck = 0
+        for n in range(8):
+            play = subprocess.Popen(["paplay", "--device=speaker", SPEECH])
+            time.sleep(0.2)
+            if hold:
+                key(F9, True)
+            else:
+                chord(((META, ALT, SPACE), (SPACE, ALT, META))[n % 2])
+            time.sleep(1.5)
+            if not recording():
+                print("      round", n, "did not start")
+                stuck += 1
+            time.sleep(2.5 + n * 0.17)
+            if not recording():
+                print("      round", n, "stopped by itself")
+                stuck += 1
+            if hold:
+                key(F9, False)
+            else:
+                chord(((SPACE, ALT, META), (META, ALT, SPACE))[n % 2])
+            time.sleep(2.5)
+            if recording():
+                print("      round", n, "did not stop")
+                shot(f"stuck-{n}")
+                stuck += 1
+                (tap(F9) if hold else chord((SPACE, ALT, META)))
+                time.sleep(2.5)
+            play.terminate()
+            play.wait()
+        if stuck:
+            fail(f"{stuck} problems starting and stopping")
         step("PASS")
         return
 

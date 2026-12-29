@@ -129,6 +129,24 @@ func TestTap(t *testing.T) {
 	next(Event{Kind: Up})
 }
 
+// Одну клавишу держат, пока не сообщат об отпускании: повторы обрывает набор текста.
+func TestSingleKeyNeedsNoRepeats(t *testing.T) {
+	p, l, triggers := started(t)
+	expect(t, triggers, "Press <Control><Alt>space")
+	p.Rebind("Press F9")
+	expect(t, triggers, "Press F9")
+	events := kinds(l)
+	p.Emit("Activated", shortcutID)
+	expect(t, events, Down)
+	select {
+	case k := <-events:
+		t.Fatalf("запись прервалась, пока держали: %v", k)
+	case <-time.After(300*time.Millisecond + 2*silence):
+	}
+	p.Emit("Deactivated", shortcutID)
+	expect(t, events, Up)
+}
+
 // Без автоповтора пропавшее отпускание исправляет второе нажатие.
 func TestPressAgainStops(t *testing.T) {
 	p := portaltest.New(t)

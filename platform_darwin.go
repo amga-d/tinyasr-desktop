@@ -188,6 +188,7 @@ type liveTyper func(string)
 func (t liveTyper) draft(text string) { t(text) }
 func (liveTyper) start()              {}
 func (liveTyper) finish(string) error { return nil }
+func (liveTyper) pause()              {}
 func (liveTyper) stop()               {}
 
 // newWordTyper держит в поле текущий черновик: стирает разошедшийся хвост и допечатывает.

@@ -40,6 +40,7 @@ type Listener struct {
 
 	mu      sync.Mutex
 	conn    *portal.Conn
+	single  bool // одна клавиша без модификаторов
 	session dbus.ObjectPath
 	retry   time.Duration // пауза перед первой попыткой переподключиться
 	quit    chan struct{} // только в тестах: закрыт, когда следить больше не надо
@@ -109,7 +110,7 @@ func (l *Listener) bind() (<-chan *dbus.Signal, error) {
 	l.conn, l.session = c, session
 	l.mu.Unlock()
 	trigger, _ := triggerOf(res["shortcuts"])
-	l.OnTrigger(trigger)
+	l.setTrigger(trigger)
 	return signals, nil
 }
 
@@ -175,6 +176,13 @@ func (l *Listener) follow(signals <-chan *dbus.Signal) {
 	}
 }
 
+func (l *Listener) setTrigger(trigger string) {
+	l.mu.Lock()
+	l.single = trigger != "" && !strings.ContainsAny(trigger, "<+")
+	l.mu.Unlock()
+	l.OnTrigger(trigger)
+}
+
 func (l *Listener) release() {
 	if l.released != nil {
 		l.released.Stop()
@@ -205,7 +213,12 @@ func (l *Listener) pressed() {
 		l.send(Event{Kind: Down})
 		wait = delay + silence
 	}
-	if !ok {
+	// Об отпускании одной клавиши GNOME сообщает всегда, а повторы обрывает набор
+	// текста во время записи: по ним запись остановилась бы на первых же словах.
+	l.mu.Lock()
+	single := l.single
+	l.mu.Unlock()
+	if !ok || single {
 		return
 	}
 	if l.released == nil {
@@ -248,7 +261,7 @@ func (l *Listener) handle(s *dbus.Signal) {
 		}
 	case portal.GlobalShortcuts + ".ShortcutsChanged":
 		if trigger, ok := triggerOf(dbus.MakeVariant(s.Body[1])); ok {
-			l.OnTrigger(trigger)
+			l.setTrigger(trigger)
 		}
 	}
 }

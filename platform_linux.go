@@ -294,6 +294,7 @@ type pasteTyper struct {
 	done  chan error
 
 	once, quitOnce sync.Once
+	paused         atomic.Bool
 }
 
 func (a *app) newWordTyper(*atomic.Bool) wordTyper {
@@ -332,11 +333,17 @@ func (t *pasteTyper) start() { t.once.Do(func() { close(t.ready) }) }
 
 // finish заменяет черновик чистовым текстом: он точнее.
 func (t *pasteTyper) finish(final string) error {
+	if t.paused.Load() {
+		time.Sleep(releaseDelay)
+		t.paused.Store(false)
+	}
 	t.draft(final)
 	t.start()
 	close(t.next)
 	return <-t.done
 }
+
+func (t *pasteTyper) pause() { t.paused.Store(true) }
 
 func (t *pasteTyper) stop() { t.quitOnce.Do(func() { close(t.quit) }) }
 
@@ -363,6 +370,9 @@ func (t *pasteTyper) run() error {
 		case text, ok := <-t.next:
 			if !ok {
 				return err
+			}
+			if t.paused.Load() {
+				continue // чистовой текст заменит пропущенное
 			}
 			if err != nil {
 				continue // набор остановлен, ждём конца записи

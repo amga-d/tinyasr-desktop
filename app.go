@@ -24,6 +24,7 @@ const (
 type wordTyper interface {
 	draft(text string)         // новый черновик, из другой горутины
 	start()                    // клавиши отпущены: можно печатать
+	pause()                    // клавиши снова зажаты: печатать нельзя
 	finish(final string) error // запись кончилась, final — чистовой текст
 	stop()                     // бросает набор
 }
@@ -70,6 +71,7 @@ func (a *app) run() {
 			case e.Kind == hotkey.Down && cur.free:
 				// Останавливаем, когда отпустят: с зажатыми клавишами не допечатать.
 				cur.free = false
+				cur.typer.pause()
 			case e.Kind == hotkey.Up && cur != nil && e.Tap && cur.typer != nil && !cur.tapped:
 				cur.free, cur.tapped = true, true
 				cur.typer.start()
