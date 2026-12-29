@@ -14,10 +14,7 @@
 
 [English](README.md) · **Русский**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
-  <img src="docs/panel-light.png" width="320" alt="Панель в строке меню">
-</picture>
+<img src="docs/hero.jpg" width="100%" alt="TinyASR Desktop на MacBook">
 
 </div>
 
@@ -31,6 +28,8 @@
 - **Языки:** русский, английский, украинский.
 - **CLI** для расшифровки аудиофайлов, удобно для AI-агентов.
 - **Тихие обновления** из релизов GitHub.
+
+Язык интерфейса — как в системе: русский или английский.
 
 ## Установка
 

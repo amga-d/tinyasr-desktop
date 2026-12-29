@@ -14,10 +14,7 @@
 
 **English** · [Русский](README.ru.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
-  <img src="docs/panel-light.png" width="320" alt="Menu bar panel">
-</picture>
+<img src="docs/hero.jpg" width="100%" alt="TinyASR Desktop on a MacBook">
 
 </div>
 
@@ -32,7 +29,7 @@ Speech is recognized on your Mac: audio never leaves it, no account needed.
 - **CLI** to transcribe audio files, handy for AI agents.
 - **Silent updates** from GitHub releases.
 
-> The interface is currently in Russian.
+The interface follows the system language: Russian or English.
 
 ## Install
 
