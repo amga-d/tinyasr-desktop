@@ -17,13 +17,14 @@ import (
 )
 
 type app struct {
-	dir   string
-	cfg   config.Config
-	keys  *hotkey.Listener
-	langs chan string
-	modes chan string
-	tray  *mygo.Tray
-	over  *overlay
+	engine string // папка с движком внутри приложения
+	dir    string
+	cfg    config.Config
+	keys   *hotkey.Listener
+	langs  chan string
+	modes  chan string
+	tray   *mygo.Tray
+	over   *overlay
 
 	soundStart, soundStop string
 
@@ -47,7 +48,11 @@ func main() {
 	if err != nil {
 		log.Print("config.json не прочитан, беру настройки по умолчанию: ", err)
 	}
-	a := &app{dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), panel: newPanel(cfg)}
+	engine, err := engineDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), panel: newPanel(cfg)}
 
 	if a.soundStart, err = writeSound(dir, "start.wav", startWAV); err != nil {
 		log.Print(err)

@@ -4,3 +4,4 @@ engine/.build/
 sounds/options.py
 sounds/options.html
 .DS_Store
+resources/

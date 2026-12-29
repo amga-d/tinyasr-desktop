@@ -81,7 +81,7 @@ func (a *app) begin() *take {
 	case config.ModeWords:
 		live = a.wordTyper(clicked)
 	}
-	s, err := asr.Start(a.dir, a.cfg.Lang, live)
+	s, err := asr.Start(a.engine, a.cfg.Lang, live)
 	if err != nil {
 		a.fail(err)
 		return nil

@@ -139,15 +139,16 @@ func transcribeCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 	if !slices.Contains(langCodes, *lang) {
 		return usageError{fmt.Sprintf("unknown language %q, use one of: %s.\n  %s transcribe recording.m4a --lang en", *lang, strings.Join(langCodes, ", "), cliName())}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "tasr-bin")); err != nil {
-		return fmt.Errorf("the speech engine is not installed in %s.\n  Build it from the repository: ./engine/build.sh", dir)
+	engine, err := engineDir()
+	if err != nil {
+		return err
 	}
 
 	samples, err := decode(files[0], stdin)
 	if err != nil {
 		return err
 	}
-	session, err := asr.Start(dir, *lang, nil)
+	session, err := asr.Start(engine, *lang, nil)
 	if err != nil {
 		return err
 	}

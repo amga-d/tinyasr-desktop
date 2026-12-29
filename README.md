@@ -7,7 +7,7 @@
 ## Сборка
 
 ```bash
-./engine/build.sh                          # нужны git, cargo, cc
+./engine/build.sh                          # движок и модели в resources/; нужны git, cargo, cc
 mygo build -sign "Apple Development"       # build/darwin-arm64/TinyASR Desktop.app
 ```
 
@@ -39,7 +39,8 @@ tinyasr transcribe voice.m4a --lang ru --json
 
 ## Данные
 
-`~/Library/Application Support/tinyasr-desktop/`: `config.json`, `tasr-bin`, `models/`.
+`~/Library/Application Support/tinyasr-desktop/`: `config.json` и звуки.
+Движок и модели лежат внутри приложения.
 
 ## Ограничения
 

@@ -1,8 +1,11 @@
 #!/bin/sh
-# Собирает tasr-bin и кладёт его вместе с моделями в папку данных приложения.
+# Собирает tasr-bin и кладёт его вместе с моделями в ресурсы приложения.
+# Запускать перед mygo build.
 set -e
-DEST="$HOME/Library/Application Support/tinyasr-desktop"
 HERE=$(cd "$(dirname "$0")" && pwd)
+DEST="$HERE/../resources/darwin-arm64"
+# Та же минимальная macOS, что у приложения: иначе движок соберётся под текущую.
+export MACOSX_DEPLOYMENT_TARGET=13.0
 SRC="$HERE/.build/tinyasr"
 REV=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
 HF=https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models
