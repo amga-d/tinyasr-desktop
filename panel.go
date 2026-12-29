@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image/color"
 	"image/png"
+	"math"
 	"slices"
 	"time"
 
@@ -218,11 +219,40 @@ func (a *app) langPicker() {
 	})
 }
 
+// waveTime — сколько играет волна в шапке после открытия панели.
+const waveTime = 1200 * time.Millisecond
+
+// badgeWave — волна в шапке: при открытии панели столбики «поют» и замирают
+// в форме значка.
+func badgeWave() {
+	rest := [...]float32{3, 8, 13, 7, 3} // высоты столбиков в сетке 18×18
+	var elapsed time.Duration
+	var canvas ui.Element
+	loop := ui.OnFrame(func(f ui.Frame) bool {
+		elapsed += f.Delta
+		canvas.Repaint()
+		return elapsed < waveTime
+	})
+	ui.Effect(func() { loop.Start() })
+	canvas = ui.Box().Style(s.Width(20), s.Height(20)).Draw(func(p *ui.Painter, r ui.Rect) {
+		k := r.W / 18
+		done := min(elapsed.Seconds()/waveTime.Seconds(), 1)
+		// Огибающая: ноль в начале и в конце, чтобы движение не обрывалось.
+		env := float32(math.Sin(math.Pi * done))
+		for i, h := range rest {
+			jump := 3 + 10*float32(math.Abs(math.Sin(elapsed.Seconds()*9+float64(i)*1.1)))
+			h = (h*(1-env) + jump*env + 1.8) * k // 1.8 — скруглённые концы
+			bar := ui.Rect{X: r.X + (1.1+3.5*float32(i))*k, Y: r.Y + (r.H-h)/2, W: 1.8 * k, H: h}
+			p.Fill(bar, s.Palette.Accent, 0.9*k)
+		}
+	})
+}
+
 // header — значок, название, состояние и выход.
 func (p *panel) header() {
 	ui.Row().Style(row).Children(func() {
 		ui.Column().Style(badge).Children(func() {
-			ui.Icon(trayIcon).Style(s.Width(20), s.Height(20))
+			badgeWave()
 		})
 		ui.Column().Style(grow, s.Gap(1)).Children(func() {
 			ui.Text("TinyASR Desktop").Style(heading)
