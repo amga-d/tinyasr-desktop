@@ -112,6 +112,12 @@ func (p *panel) keyCaptured(codes []uint16) {
 	p.captured = time.Now()
 }
 
+func (a *app) showPanel() {
+	if a.panel.win == nil {
+		a.togglePanel()
+	}
+}
+
 func (a *app) togglePanel() {
 	p := a.panel
 	if p.win != nil {

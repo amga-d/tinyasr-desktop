@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -55,6 +57,10 @@ func main() {
 	}
 	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), panel: newPanel(cfg)}
 
+	// Звуки записываются при каждом запуске: нет файла, значит запуск первый.
+	_, err = os.Stat(filepath.Join(dir, "start.wav"))
+	firstRun := errors.Is(err, fs.ErrNotExist)
+
 	if a.soundStart, err = writeSound(dir, "start.wav", startWAV); err != nil {
 		log.Print(err)
 	}
@@ -79,6 +85,12 @@ func main() {
 			mygo.RunOnMain(func() { a.panel.update.Set(v) })
 		})
 		go a.listen()
+		// Клик по приложению, которое уже запущено: без этого ничего не видно.
+		mygo.App.OnActivate(func(bool) { a.showPanel() })
+		if firstRun {
+			// Значку в строке меню нужно мгновение, чтобы встать на место.
+			time.AfterFunc(time.Second, func() { mygo.RunOnMain(a.showPanel) })
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
