@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"tinyasr-desktop/internal/config"
-	"tinyasr-desktop/internal/hotkey"
 	"tinyasr-desktop/internal/i18n"
 	"tinyasr-desktop/internal/models"
 )
@@ -25,12 +24,12 @@ const (
 )
 
 var (
-	modeCodes = []string{config.ModeNormal, config.ModePreview, config.ModeWords}
 	langCodes = languageCodes()
 	langNames = models.Languages
 
 	trayIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 7.5v3M5.5 5v8M9 2.5v13M12.5 5.5v7M16 7.5v3"/></svg>`))
 	powerIcon   = lineIcon(`<path d="M9 2.5v6M5.3 4.8a6 6 0 1 0 7.4 0"/>`)
+	downIcon    = lineIcon(`<path d="M5 7l4 4 4-4"/>`)
 	nextIcon    = lineIcon(`<path d="M7 5l4 4-4 4"/>`)
 	refreshIcon = lineIcon(`<path d="M14.5 9a5.5 5.5 0 1 1-1.7-4M13 2v3.2H9.8"/>`)
 	copyIcon    = lineIcon(`<rect x="6.5" y="6.5" width="8.5" height="8.5" rx="2"/><path d="M11.5 4.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v6A1.5 1.5 0 0 0 4 11.5h.5"/>`)
@@ -82,12 +81,16 @@ type panel struct {
 	// settingsHeight — высота экрана настроек, такой же делается экран языков.
 	settingsHeight float32
 	last           *ui.Signal[string]
+	trigger        *ui.Signal[string] // Linux: сочетание, назначенное системой
+	paste          *ui.Signal[string] // Linux: чем вставлять
+	glass          *ui.Signal[bool]   // Linux: фон за окном размыт
 
 	update   *ui.Signal[string] // версия, которая скачана и ждёт перезапуска
 	note     *ui.Signal[string] // ответ на проверку обновлений вместо версии
 	checking bool
 	captured time.Time // когда закончилось назначение клавиши
 	opened   int       // сколько раз открывали панель
+	menuOpen bool      // открыто меню выбора: фокус у него, а не у панели
 }
 
 func newPanel(cfg config.Config) *panel {
@@ -105,6 +108,9 @@ func newPanel(cfg config.Config) *panel {
 		lang:      ui.NewSignal(cfg.Lang),
 		languages: newLanguageManager(),
 		last:      ui.NewSignal(""),
+		trigger:   ui.NewSignal(""),
+		paste:     ui.NewSignal(cfg.Paste),
+		glass:     ui.NewSignal(false),
 		update:    ui.NewSignal(""),
 		note:      ui.NewSignal(""),
 	}
@@ -130,24 +136,13 @@ func (a *app) togglePanel() {
 		return
 	}
 	p.opened++
-	p.win = mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray:       a.tray,
-		Placement:  mygo.PlacementBottom,
-		Gap:        4,
-		Width:      panelW,
-		Height:     panelH,
-		FitContent: true,
-		Focusable:  true,
-		Shadow:     true,
-		Popover:    true,
-		Content:    ui.View(a.panelView),
-	})
+	p.win = a.newPanelWindow()
 	p.win.OnClosed(func() {
 		p.win = nil
 		// Иначе следующий нажатый модификатор молча стал бы клавишей записи.
 		if p.capturing.Peek() {
 			p.capturing.Set(false)
-			a.keys.CancelCapture()
+			a.cancelCapture()
 		}
 	})
 }
@@ -176,7 +171,7 @@ var (
 		s.Padding(5), s.Radius(6), s.Background(s.RGBA(127, 127, 127, 0.18)),
 		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong))
 	side     = s.Of(s.FontSize(9), s.TextColor(s.Palette.TextMuted))
-	version  = s.Of(s.Font("Menlo"), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	version  = s.Of(s.Font(monospace), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 	repoLink = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2)), s.TextColor(s.Palette.Text)))
 )
@@ -188,28 +183,37 @@ func iconBtn(icon *ui.SVG, name string, click func()) {
 	})
 }
 
-// shortcut — кнопка с клавишами; по клику назначается новое сочетание.
-func (a *app) shortcut() {
+// choice — выбор из списка. Открывает системное меню: оно стеклянное, как
+// панель, в отличие от выпадающего списка native UI.
+func (a *app) choice(name string, value *ui.Signal[string], codes []string, names map[string]string) {
 	p := a.panel
 	click := func() {
-		p.capturing.Set(true)
-		a.keys.Capture()
-	}
-	ui.ButtonBase().Label(i18n.T("Изменить сочетание", "Change shortcut")).Style(keyRow).OnClick(click).Children(func() {
-		ui.Show(p.capturing.Get, func() {
-			ui.Box().Style(keycap).Children(func() { ui.Text(i18n.T("Нажми…", "Press keys…")).Style(hint) })
-		})
-		ui.Show(func() bool { return !p.capturing.Get() }, func() {
-			ui.For(p.keys, func(code uint16) uint16 { return code }, func(code uint16) {
-				k := hotkey.Info(code)
-				ui.Box().Style(keycap).Children(func() {
-					if k.Side != "" {
-						ui.Text(k.SideName()).Style(side)
-					}
-					ui.Text(k.Symbol).Style(s.FontSize(13))
-				})
+		items := make([]*mygo.MenuItem, 0, len(codes))
+		for _, code := range codes {
+			items = append(items, &mygo.MenuItem{
+				Label:   names[code],
+				Type:    mygo.MenuItemRadio,
+				Checked: value.Peek() == code,
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					mygo.RunOnMain(func() { value.Set(code) })
+				},
 			})
+		}
+		menu, win := mygo.NewMenu(items), p.win
+		// Popup ждёт закрытия меню, поэтому не из обработчика клика.
+		go mygo.RunOnMain(func() {
+			p.menuOpen = true
+			menu.Popup(win)
+			p.menuOpen = false
+			a.menuClosed()
 		})
+	}
+	ui.ButtonBase().Label(name).Style(picker).OnClick(click).Children(func() {
+		ui.Text(func() string {
+			code := value.Get()
+			return names[code]
+		})
+		ui.Icon(downIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -243,7 +247,7 @@ func (p *panel) header() {
 					if m := p.message.Get(); m != "" {
 						return m
 					}
-					return i18n.T("Зажми ", "Hold ") + hotkey.Label(p.keys.Get()) + i18n.T(" и говори", " and speak")
+					return p.recordHint()
 				}).Style(hint, grow)
 			})
 		})
@@ -254,6 +258,7 @@ func (p *panel) header() {
 func (a *app) panelView() {
 	p := a.panel
 	c := ui.Current()
+	panelTheme(c)
 	c.Root().Style(s.Background(s.Transparent))
 	vibrant := c.Vibrancy()
 
@@ -274,11 +279,11 @@ func (a *app) panelView() {
 		}
 	})
 
-	ui.Column().Style(s.Dynamic(func() s.Attr {
+	content := ui.Column().Style(s.Dynamic(func() s.Attr {
 		if vibrant.Get() {
 			return box
 		}
-		return s.Of(box, s.Background(s.Palette.Surface))
+		return s.Of(box, p.background())
 	})).Children(func() {
 		// Оба экрана одной высоты: иначе окно меняет размер и дёргается.
 		ui.Show(p.languages.open, func() {
@@ -297,12 +302,12 @@ func (a *app) panelView() {
 			})
 		})
 	})
-
+	a.fitPanel(content)
 }
 
 func (a *app) settingsView() {
 	p := a.panel
-	ui.Segmented(p.mode, i18n.T("Обычный", "Standard"), i18n.T("Живой", "Live"), i18n.T("По словам", "By word")).
+	ui.Segmented(p.mode, modeNames()...).
 		FillEqually().Label(i18n.T("Режим", "Mode"))
 	ui.Column().Style(card).Children(func() {
 		ui.Row().Style(setting).Children(func() {
@@ -314,6 +319,7 @@ func (a *app) settingsView() {
 			ui.Text(i18n.T("Клавиши записи", "Record keys")).Style(label)
 			a.shortcut()
 		})
+		a.platformSettings()
 	})
 	ui.Show(func() bool { return p.last.Get() != "" }, func() {
 		ui.Column().Style(card).Children(func() {

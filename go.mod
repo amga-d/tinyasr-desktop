@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v1.0.0-beta.18
+	github.com/godbus/dbus/v5 v5.2.4
 )
 
 require (

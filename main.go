@@ -2,17 +2,16 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/permissionflow"
 
 	"tinyasr-desktop/internal/config"
 	"tinyasr-desktop/internal/hotkey"
@@ -27,10 +26,13 @@ type app struct {
 	keys   *hotkey.Listener
 	langs  chan string
 	modes  chan string
+	pastes chan string
 	tray   *mygo.Tray
 	over   *overlay
 
 	soundStart, soundStop string
+
+	shell shellLink
 
 	panel *panel
 }
@@ -52,12 +54,18 @@ func main() {
 	if err != nil {
 		log.Print("config.json не прочитан, беру настройки по умолчанию: ", err)
 	}
+	if !slices.Contains(modeCodes, cfg.Mode) {
+		cfg.Mode = config.ModeNormal
+	}
 	cfg.Lang = models.AvailableOrEnglish(dir, cfg.Lang)
 	engine, err := engineDir()
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), panel: newPanel(cfg)}
+	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), pastes: make(chan string, 1), panel: newPanel(cfg)}
+	if !a.prepare() {
+		return
+	}
 
 	// Звуки записываются при каждом запуске: нет файла, значит запуск первый.
 	_, err = os.Stat(filepath.Join(dir, "start.wav"))
@@ -86,10 +94,10 @@ func main() {
 		go autoUpdate(func(v string) {
 			mygo.RunOnMain(func() { a.panel.update.Set(v) })
 		})
-		go a.listen()
+		go a.listen(firstRun)
 		// Клик по приложению, которое уже запущено: без этого ничего не видно.
 		mygo.App.OnActivate(func(bool) { a.showPanel() })
-		if firstRun {
+		if firstRun && !panelAfterPermissions {
 			// Значку в строке меню нужно мгновение, чтобы встать на место.
 			time.AfterFunc(time.Second, func() { mygo.RunOnMain(a.showPanel) })
 		}
@@ -99,26 +107,17 @@ func main() {
 	}
 }
 
-// listen просит разрешения и ждёт, пока пользователь выдаст доступ к клавиатуре.
-func (a *app) listen() {
-	ctx := context.Background()
-	for _, p := range []permissionflow.Permission{permissionflow.Microphone, permissionflow.Accessibility} {
-		if permissionflow.Allowed(p) {
-			continue
-		}
-		if _, err := permissionflow.Request(ctx, p); err != nil {
-			log.Print(err)
-		}
-	}
-	for !permissionflow.Allowed(permissionflow.Accessibility) {
-		a.status(stateWarning, i18n.T("Выдай доступ Accessibility в настройках", "Allow Accessibility access in Settings"))
-		time.Sleep(2 * time.Second)
-	}
+// listen ждёт разрешений и начинает следить за клавишами.
+func (a *app) listen(firstRun bool) {
+	a.allow()
 	if err := a.keys.Start(); err != nil {
 		a.fail(err)
 		return
 	}
 	a.status(stateIdle, "")
+	if firstRun && panelAfterPermissions {
+		mygo.RunOnMain(a.showPanel)
+	}
 	a.run()
 }
 
@@ -130,7 +129,7 @@ func (a *app) buildTray() error {
 	}
 	a.tray = tray
 	tray.SetAccessibilityLabel("TinyASR Desktop")
-	tray.OnClick(a.togglePanel)
+	a.setupTray()
 	return nil
 }
 
@@ -142,5 +141,6 @@ func (a *app) status(state trayState, message string) {
 			log.Print(err)
 		}
 		a.panel.message.Set(message)
+		a.shellState(state)
 	})
 }

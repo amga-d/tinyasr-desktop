@@ -45,18 +45,18 @@ func cliName() string {
 }
 
 func rootHelp() string {
-	return fmt.Sprintf(`TinyASR Desktop: offline speech-to-text on this Mac.
+	return fmt.Sprintf(`TinyASR Desktop: offline speech-to-text on this %[2]s.
 
 Usage:
   %[1]s <command>
 
 Commands:
   transcribe   Turn an audio file into text
-
+%[3]s
 Examples:
   %[1]s transcribe --help
   %[1]s transcribe meeting.m4a --lang en
-`, cliName())
+`, cliName(), computer, platformHelp)
 }
 
 func transcribeHelp() string {
@@ -66,8 +66,7 @@ Usage:
   %[1]s transcribe <file | -> [--lang code] [--json]
 
 Arguments:
-  <file>    Audio or video: wav, m4a, mp3, aiff, caf, flac, mp4.
-            Other formats (for example ogg) need ffmpeg installed.
+  <file>    Audio or video: %[2]s
   -         Read the audio file from stdin.
 
 Options:
@@ -83,7 +82,7 @@ Examples:
   %[1]s transcribe voice.m4a
   %[1]s transcribe interview.mp3 --lang en --json
   cat note.wav | %[1]s transcribe - --lang uk
-`, cliName())
+`, cliName(), audioInputs)
 }
 
 func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -94,6 +93,10 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "transcribe":
 		err = transcribeCommand(args[1:], stdin, stdout)
 	default:
+		if run, ok := platformCommands[args[0]]; ok {
+			err = run(args[1:], stdout)
+			break
+		}
 		err = usageError{fmt.Sprintf("unknown command %q.\n  %s transcribe <file> --lang ru", args[0], cliName())}
 	}
 	if err == nil {
@@ -113,7 +116,7 @@ func transcribeCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 	cfg, err := config.Load(dir)
 	if err != nil {
-		cfg.Lang = "ru"
+		cfg.Lang = config.DefaultLang()
 	}
 
 	cfg.Lang = models.AvailableOrEnglish(dir, cfg.Lang)
@@ -210,22 +213,22 @@ func decode(path string, stdin io.Reader) ([]float32, error) {
 	}
 
 	out := filepath.Join(tmp, "out.wav")
-	msg, err := exec.Command("/usr/bin/afconvert", "-f", "WAVE", "-d", "LEF32@16000", "-c", "1", "--mix", path, out).CombinedOutput()
-	if err != nil {
-		ffmpeg := findFFmpeg()
-		if ffmpeg == "" {
-			return nil, fmt.Errorf("cannot decode the audio: %s\n  For ogg and other formats install ffmpeg: brew install ffmpeg", strings.TrimSpace(string(msg)))
-		}
-		msg, err = exec.Command(ffmpeg, "-v", "error", "-nostdin", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_f32le", out).CombinedOutput()
-		if err != nil {
-			return nil, fmt.Errorf("cannot decode the audio: %s", strings.TrimSpace(string(msg)))
-		}
+	if err := convert(path, out); err != nil {
+		return nil, err
 	}
 	wav, err := os.ReadFile(out)
 	if err != nil {
 		return nil, err
 	}
 	return wavSamples(wav)
+}
+
+func ffmpegConvert(ffmpeg, path, out string) error {
+	msg, err := exec.Command(ffmpeg, "-v", "error", "-nostdin", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_f32le", "-y", out).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("cannot decode the audio: %s", strings.TrimSpace(string(msg)))
+	}
+	return nil
 }
 
 // findFFmpeg ищет и в папках Homebrew: у приложений из GUI короткий PATH.
