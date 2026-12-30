@@ -17,6 +17,7 @@ import (
 	"tinyasr-desktop/internal/config"
 	"tinyasr-desktop/internal/hotkey"
 	"tinyasr-desktop/internal/i18n"
+	"tinyasr-desktop/internal/models"
 )
 
 type app struct {
@@ -51,6 +52,7 @@ func main() {
 	if err != nil {
 		log.Print("config.json не прочитан, беру настройки по умолчанию: ", err)
 	}
+	cfg.Lang = models.AvailableOrEnglish(dir, cfg.Lang)
 	engine, err := engineDir()
 	if err != nil {
 		log.Fatal(err)

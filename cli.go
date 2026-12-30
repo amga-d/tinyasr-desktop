@@ -16,6 +16,7 @@ import (
 
 	"tinyasr-desktop/internal/asr"
 	"tinyasr-desktop/internal/config"
+	"tinyasr-desktop/internal/models"
 )
 
 const (
@@ -62,7 +63,7 @@ func transcribeHelp() string {
 	return fmt.Sprintf(`Turn an audio file into text. Runs locally, needs no network and no running app.
 
 Usage:
-  %[1]s transcribe <file | -> [--lang ru|en|uk] [--json]
+  %[1]s transcribe <file | -> [--lang code] [--json]
 
 Arguments:
   <file>    Audio or video: wav, m4a, mp3, aiff, caf, flac, mp4.
@@ -70,7 +71,7 @@ Arguments:
   -         Read the audio file from stdin.
 
 Options:
-  --lang    Language of the speech: ru, en or uk (default: the app setting)
+  --lang    Installed speech language code (default: the app setting)
   --json    Print JSON with the text, words with timestamps and duration
 
 Output:
@@ -115,6 +116,7 @@ func transcribeCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 		cfg.Lang = "ru"
 	}
 
+	cfg.Lang = models.AvailableOrEnglish(dir, cfg.Lang)
 	fs := flag.NewFlagSet("transcribe", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	lang := fs.String("lang", cfg.Lang, "")
@@ -138,6 +140,9 @@ func transcribeCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 	if !slices.Contains(langCodes, *lang) {
 		return usageError{fmt.Sprintf("unknown language %q, use one of: %s.\n  %s transcribe recording.m4a --lang en", *lang, strings.Join(langCodes, ", "), cliName())}
+	}
+	if !models.Installed(dir, *lang) {
+		return usageError{fmt.Sprintf("language %q is not installed. Open Language → Manage in TinyASR Desktop", *lang)}
 	}
 	engine, err := engineDir()
 	if err != nil {
