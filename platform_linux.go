@@ -62,6 +62,11 @@ func (a *app) prepare() bool {
 	if useXWayland(os.Getenv, layerShell) {
 		_ = os.Setenv("GDK_BACKEND", "x11")
 	}
+	// Окна маленькие: видеокарта заняла бы ещё 50 МБ, а при первом запуске —
+	// 300 МБ и несколько секунд на сборку шейдеров.
+	if os.Getenv("MYGO_GPU") == "" {
+		_ = os.Setenv("MYGO_GPU", "0")
+	}
 	paste.Init(a.dir)
 	// Повторный запуск из меню приложений открывает панель уже работающего.
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -132,6 +137,34 @@ func playCommand(path string) (*exec.Cmd, error) {
 		}
 	}
 	return nil, errors.New("no sound player found: pw-play, paplay or aplay")
+}
+
+// waveFrame — как часто перерисовывать волну. Она сдвигается раз в barStep, а
+// каждый кадр GTK стоит дорого: на экране 165 Гц волна занимала треть ядра.
+const waveFrame = time.Second / 30
+
+// waveLoop вызывает step с шагом waveFrame, пока он возвращает true.
+// Сглаживание громкости рассчитано на 60 кадров, поэтому на кадр два шага.
+func waveLoop(step func(delta time.Duration) bool) (start func()) {
+	c := ui.Current()
+	running := false
+	var next func()
+	next = func() {
+		time.AfterFunc(waveFrame, func() {
+			c.Post(func() {
+				step(waveFrame / 2)
+				if running = step(waveFrame / 2); running {
+					next()
+				}
+			})
+		})
+	}
+	return func() {
+		if !running {
+			running = true
+			next()
+		}
+	}
 }
 
 // overlayWidth всегда наибольшая: до первого показа окно не меняет размер, и

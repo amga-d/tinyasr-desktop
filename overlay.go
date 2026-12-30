@@ -171,14 +171,14 @@ func (v *waveView) build() {
 	ui.Current().Root().Style(s.Background(s.Transparent))
 
 	var canvas ui.Element
-	loop := ui.OnFrame(func(f ui.Frame) bool {
-		v.tick(f.Delta)
+	start := waveLoop(func(delta time.Duration) bool {
+		v.tick(delta)
 		canvas.Repaint()
 		return v.visible.Peek()
 	})
 	ui.Effect(func() {
 		if v.visible.Get() {
-			loop.Start()
+			start()
 		}
 	})
 

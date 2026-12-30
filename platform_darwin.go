@@ -69,6 +69,11 @@ func (a *app) insert(text string, _ time.Time) error { return paste.Text(text) }
 
 func playCommand(path string) (*exec.Cmd, error) { return exec.Command("afplay", path), nil }
 
+// waveLoop вызывает step в каждом кадре, пока он возвращает true.
+func waveLoop(step func(delta time.Duration) bool) (start func()) {
+	return ui.OnFrame(func(f ui.Frame) bool { return step(f.Delta) }).Start
+}
+
 // overlayWidth — ширина окна под капсулу, с текстом или без.
 func overlayWidth(live bool) int {
 	if live {
