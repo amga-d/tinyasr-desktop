@@ -142,7 +142,7 @@ func transcribeCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 		return usageError{fmt.Sprintf("unknown language %q, use one of: %s.\n  %s transcribe recording.m4a --lang en", *lang, strings.Join(langCodes, ", "), cliName())}
 	}
 	if !models.Installed(dir, *lang) {
-		return usageError{fmt.Sprintf("language %q is not installed. Open Language → Manage in TinyASR Desktop", *lang)}
+		return usageError{fmt.Sprintf("language %q is not installed. Open Language in TinyASR Desktop", *lang)}
 	}
 	engine, err := engineDir()
 	if err != nil {

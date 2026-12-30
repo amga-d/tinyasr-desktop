@@ -144,7 +144,7 @@ func (a *app) languageView() {
 			})
 		})
 	})
-	ui.ScrollView().Style(s.Height(270)).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(card).Children(func() {
 			ui.For(func() []string {
 				m.revision.Get()
@@ -166,43 +166,48 @@ func (a *app) languageView() {
 	})
 }
 
+// languageRow — одна строка на язык: щелчок по названию выбирает установленный.
 func (a *app) languageRow(code string) {
 	p := a.panel
 	m := &p.languages
-	ui.Row().Style(setting).Children(func() {
-		ui.Column().Style(grow).Children(func() {
-			ui.Text(langNames[code]).Style(s.FontSize(13))
-			ui.Text(func() string {
-				m.revision.Get()
-				switch {
-				case models.Bundled(code):
-					return code + i18n.T(" · Встроен", " · Built in")
-				case models.Installed(a.dir, code):
-					return code + i18n.T(" · Установлен", " · Installed")
-				default:
-					return fmt.Sprintf("%s · %.1f MB", code, float64(models.DownloadSize(code))/1e6)
-				}
-			}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		})
-		ui.Show(func() bool {
-			m.revision.Get()
-			return models.Installed(a.dir, code)
-		}, func() {
+	installed := func() bool {
+		m.revision.Get()
+		return models.Installed(a.dir, code)
+	}
+	title := func() {
+		ui.Text(langNames[code]).Style(s.FontSize(13))
+		ui.Text(code).Style(langMeta)
+	}
+	ui.Row().Style(langRow).Children(func() {
+		ui.Show(installed, func() {
+			use := i18n.T("Выбрать", "Use")
+			ui.ButtonBase().Label(use+" "+langNames[code]).Style(langTitle, hoverRow).OnClick(func() {
+				p.lang.Set(code)
+				m.close()
+			}).Children(title)
 			ui.Show(func() bool { return p.lang.Get() == code }, func() {
-				ui.Text(i18n.T("Выбран", "Active")).Style(s.TextColor(s.Palette.Accent))
+				ui.Text("✓").Style(s.FontSize(13), s.TextColor(s.Palette.Accent), s.Padding(3))
 			}, func() {
-				ui.Button(i18n.T("Выбрать", "Use")).OnClick(func() {
-					p.lang.Set(code)
-					m.close()
-				})
 				ui.Show(func() bool { return !models.Bundled(code) && !models.SamePack(code, p.lang.Get()) }, func() {
-					ui.Button(i18n.T("Удалить", "Remove")).OnClick(func() { m.confirm.Set(code) })
+					ui.ButtonBase().Style(updateLink).OnClick(func() { m.confirm.Set(code) }).Children(func() {
+						ui.Text(i18n.T("Удалить", "Remove"))
+					})
 				})
 			})
 		}, func() {
+			ui.Row().Style(langTitle).Children(title)
 			ui.Show(func() bool { return m.downloading.Get() == "" }, func() {
-				ui.Button(i18n.T("Скачать", "Install")).Tooltip(packCodes(code)).OnClick(func() { a.installLanguage(code) })
+				ui.ButtonBase().Style(updateLink).Tooltip(packCodes(code)).OnClick(func() { a.installLanguage(code) }).Children(func() {
+					ui.Text(fmt.Sprintf(i18n.T("Скачать %.0f МБ", "Install %.0f MB"), float64(models.DownloadSize(code))/1e6))
+				})
 			})
 		})
 	})
 }
+
+var (
+	langRow   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Height(24))
+	langTitle = s.Of(s.Direction(s.Horizontal), s.Grow(1), s.Justify(s.Start), s.Align(s.Center), s.Gap(6), s.Padding(3), s.Radius(6))
+	langMeta  = s.Of(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	hoverRow  = s.Of(s.Hover(s.Background(s.RGBA(127, 127, 127, 0.2))))
+)

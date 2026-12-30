@@ -21,7 +21,7 @@ func TestLanguageView(t *testing.T) {
 	view := ui.NewTester(a.languageView, panelW, 520)
 	defer view.Close()
 	view.Frame()
-	if !view.HasText("Install") || view.HasText("French") {
+	if !view.HasText("Install 32 MB") || view.HasText("French") {
 		t.Fatal(view.Texts())
 	}
 	path := models.Path("", a.dir, "de")
@@ -33,7 +33,7 @@ func TestLanguageView(t *testing.T) {
 	}
 	m.revision.Set(1)
 	view.Frame()
-	if err := view.Click("Use"); err != nil {
+	if err := view.Click("Use German"); err != nil {
 		t.Fatal(err, view.Texts())
 	}
 	view.Frame()
@@ -42,7 +42,7 @@ func TestLanguageView(t *testing.T) {
 	}
 	m.query.Set("french")
 	view.Frame()
-	if view.HasText("Remove") || !view.HasText("Use") {
+	if view.HasText("Remove") || !found(view, "Use French") {
 		t.Fatal(view.Texts())
 	}
 	a.panel.lang.Set("en")
@@ -58,7 +58,7 @@ func TestLanguageView(t *testing.T) {
 		t.Fatal(err, view.Texts())
 	}
 	view.Frame()
-	if models.Installed(a.dir, "de") || !view.HasText("Install") {
+	if models.Installed(a.dir, "de") || !view.HasText("Install 32 MB") {
 		t.Fatal(view.Texts())
 	}
 }
@@ -92,4 +92,9 @@ func TestOfficialPack(t *testing.T) {
 			t.Fatal(code, err)
 		}
 	}
+}
+
+func found(view *ui.Tester, label string) bool {
+	_, ok := view.Find(label)
+	return ok
 }

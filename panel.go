@@ -31,7 +31,7 @@ var (
 
 	trayIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 7.5v3M5.5 5v8M9 2.5v13M12.5 5.5v7M16 7.5v3"/></svg>`))
 	powerIcon   = lineIcon(`<path d="M9 2.5v6M5.3 4.8a6 6 0 1 0 7.4 0"/>`)
-	downIcon    = lineIcon(`<path d="M5 7l4 4 4-4"/>`)
+	nextIcon    = lineIcon(`<path d="M7 5l4 4-4 4"/>`)
 	refreshIcon = lineIcon(`<path d="M14.5 9a5.5 5.5 0 1 1-1.7-4M13 2v3.2H9.8"/>`)
 	copyIcon    = lineIcon(`<rect x="6.5" y="6.5" width="8.5" height="8.5" rx="2"/><path d="M11.5 4.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v6A1.5 1.5 0 0 0 4 11.5h.5"/>`)
 )
@@ -79,7 +79,9 @@ type panel struct {
 	mode      *ui.Signal[int]
 	lang      *ui.Signal[string]
 	languages languageManager
-	last      *ui.Signal[string]
+	// settingsHeight — высота экрана настроек, такой же делается экран языков.
+	settingsHeight float32
+	last           *ui.Signal[string]
 
 	update   *ui.Signal[string] // версия, которая скачана и ждёт перезапуска
 	note     *ui.Signal[string] // ответ на проверку обновлений вместо версии
@@ -211,38 +213,13 @@ func (a *app) shortcut() {
 	})
 }
 
-// langPicker открывает системное меню: оно стеклянное, как панель,
-// в отличие от выпадающего списка native UI.
-func (a *app) langPicker() {
+// langButton показывает выбранный язык и открывает экран языков.
+func (a *app) langButton() {
 	p := a.panel
-	click := func() {
-		items := make([]*mygo.MenuItem, 0, len(langCodes))
-		for _, code := range langCodes {
-			if !models.Installed(a.dir, code) {
-				continue
-			}
-			items = append(items, &mygo.MenuItem{
-				Label:   langNames[code],
-				Type:    mygo.MenuItemRadio,
-				Checked: p.lang.Peek() == code,
-				Click: func(*mygo.MenuItem, *mygo.Window) {
-					mygo.RunOnMain(func() { p.lang.Set(code) })
-				},
-			})
-		}
-		menu, win := mygo.NewMenu(items), p.win
-		// Popup ждёт закрытия меню, поэтому не из обработчика клика.
-		go mygo.RunOnMain(func() { menu.Popup(win) })
-	}
+	click := func() { p.languages.open.Set(true) }
 	ui.ButtonBase().Label(i18n.T("Язык", "Language")).Style(picker).OnClick(click).Children(func() {
-		ui.Text(func() string {
-			code := p.lang.Get()
-			if len([]rune(langNames[code])) > 13 {
-				return code
-			}
-			return langNames[code]
-		})
-		ui.Icon(downIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+		ui.Text(func() string { return langNames[p.lang.Get()] })
+		ui.Icon(nextIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -303,8 +280,22 @@ func (a *app) panelView() {
 		}
 		return s.Of(box, s.Background(s.Palette.Surface))
 	})).Children(func() {
-		p.header()
-		ui.Show(p.languages.open, a.languageView, a.settingsView)
+		// Оба экрана одной высоты: иначе окно меняет размер и дёргается.
+		ui.Show(p.languages.open, func() {
+			ui.Column().Style(s.Gap(10), s.Height(p.settingsHeight)).Children(a.languageView)
+		}, func() {
+			main := ui.Column().Style(s.Gap(10))
+			main.Children(func() {
+				p.header()
+				a.settingsView()
+			})
+			size := main.Size()
+			ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
+				if height > 0 {
+					p.settingsHeight = height
+				}
+			})
+		})
 	})
 
 }
@@ -316,8 +307,7 @@ func (a *app) settingsView() {
 	ui.Column().Style(card).Children(func() {
 		ui.Row().Style(setting).Children(func() {
 			ui.Text(i18n.T("Язык", "Language")).Style(label)
-			ui.Button(i18n.T("Ещё", "Manage")).OnClick(func() { p.languages.open.Set(true) })
-			a.langPicker()
+			a.langButton()
 		})
 		ui.Divider()
 		ui.Row().Style(setting).Children(func() {

@@ -35,11 +35,11 @@ The interface follows the system language: Russian or English.
 
 ## Speech languages
 
-Open **Language → Manage** in the menu bar panel.
+Click the current language in the menu bar panel.
 
 1. Search by name or code, such as `Arabic`, `ar-EG` or `de`. Installed languages appear first.
 2. Choose **Install** to download a pack. The panel shows the download size and progress. You can cancel, or choose **Retry** after a failure. Retries start over.
-3. Choose **Use** or pick an installed language from the **Language** menu. The selection applies to the next recording and becomes the CLI default.
+3. Click an installed language to use it. The selection applies to the next recording and becomes the CLI default.
 4. To free space, switch to a different pack and choose **Remove**. Check the list of affected codes before confirming. For example, French and German share one download. The active pack and the built-in English, Russian and Ukrainian pack cannot be removed.
 
 The app verifies each downloaded archive against a pinned SHA-256 digest before unpacking it. Installed packs work offline and live in the `models/` folder inside the [settings directory](#privacy). If a selected pack goes missing, the app falls back to English on startup. An explicit CLI language request never downloads a pack automatically.
