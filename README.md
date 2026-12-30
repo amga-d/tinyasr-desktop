@@ -115,11 +115,15 @@ Settings and downloaded packs are stored under `$XDG_CONFIG_HOME/tinyasr-desktop
 
 The tested target is **GNOME 48+ on Wayland, x86-64**. KDE Plasma and Linux ARM64 are untested. Install GTK 4.14 or later and `wl-clipboard`. The transcription CLI also needs `ffmpeg`.
 
-There is no published Linux release for this branch yet. [Build from source](#build-from-source), then install without root:
+One command installs the latest release, no root needed:
 
 ```bash
-sh build/linux-amd64/install.sh
+curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh | sh
 ```
+
+Or take the `.deb` or `.rpm` from [Releases](https://github.com/rmay1er/tinyasr-desktop/releases/latest). To build it yourself, see [Build from source](#build-from-source).
+
+<sub>Uninstall (settings are kept): <code>curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh &#124; sh -s -- --uninstall</code></sub>
 
 Launch **TinyASR Desktop** from the applications menu after installation. GNOME uses the installed desktop entry to associate permissions and shortcuts with the app.
 
@@ -151,7 +155,7 @@ What differs from macOS:
 - [ ] Import language packs manually on offline computers
 - [ ] CLI for Windows
 - [ ] Desktop app for Windows
-- [ ] Linux: releases, KDE Plasma, X11
+- [ ] Linux: KDE Plasma, X11, ARM64
 
 ## Build from source
 

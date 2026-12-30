@@ -99,11 +99,15 @@ cat note.wav | tinyasr transcribe -
 ## Linux
 
 Для GNOME 48+ на Wayland. KDE Plasma 6 має ті самі системні інтерфейси, але там застосунок ще не перевірено.
-Готової збірки для Linux поки немає: [збери з вихідного коду](#збірка-з-вихідного-коду) та встанови, root не потрібен:
+Одна команда встановлює останній реліз, root не потрібен:
 
 ```bash
-sh build/linux-amd64/install.sh
+curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh | sh
 ```
+
+Або завантаж `.deb` чи `.rpm` з [Releases](https://github.com/rmay1er/tinyasr-desktop/releases/latest). Як зібрати самому: [Збірка з вихідного коду](#збірка-з-вихідного-коду).
+
+<sub>Видалити (налаштування залишаться): <code>curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/install.sh &#124; sh -s -- --uninstall</code></sub>
 
 Під час першого запуску система поставить два запитання:
 
@@ -129,7 +133,7 @@ tinyasr gnome-extension install
 
 - [ ] CLI для Windows
 - [ ] Десктопний застосунок для Windows
-- [ ] Linux: релізи, KDE Plasma, X11
+- [ ] Linux: KDE Plasma, X11, ARM64
 
 ## Збірка з вихідного коду
 
