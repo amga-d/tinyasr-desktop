@@ -27,11 +27,22 @@ Speech is recognized on your Mac: audio never leaves it, no account needed.
 
 - **Push-to-talk** from any app. Default key: right ⌘, any modifier combination can be assigned.
 - **Three modes:** insert after release · live preview while you speak · type word by word.
-- **Languages:** Russian, English, Ukrainian.
+- **Speech languages** include English, Russian and Ukrainian. [Install additional languages](#speech-languages) on demand.
 - **CLI** to transcribe audio files, handy for AI agents.
 - **Silent updates** from GitHub releases.
 
 The interface follows the system language: Russian or English.
+
+## Speech languages
+
+Open **Language → Manage** in the menu bar panel.
+
+1. Search by name or code, such as `Arabic`, `ar-EG` or `de`. Installed languages appear first.
+2. Choose **Install** to download a pack. The panel shows the download size and progress. You can cancel, or choose **Retry** after a failure. Retries start over.
+3. Choose **Use** or pick an installed language from the **Language** menu. The selection applies to the next recording and becomes the CLI default.
+4. To free space, switch to a different pack and choose **Remove**. Check the list of affected codes before confirming. For example, French and German share one download. The active pack and the built-in English, Russian and Ukrainian pack cannot be removed.
+
+The app verifies each downloaded archive against a pinned SHA-256 digest before unpacking it. Installed packs work offline and live in the `models/` folder inside the [settings directory](#privacy). If a selected pack goes missing, the app falls back to English on startup. An explicit CLI language request never downloads a pack automatically.
 
 ## Quick install
 
@@ -86,8 +97,7 @@ An existing `tinyasr` of another program is never overwritten.
 
 ## Privacy
 
-Recognition is fully local. The only network requests are update checks to GitHub:
-at launch and every 6 hours. A new version applies on the next launch.
+Recognition is fully local. Installing a language downloads a model from [Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models). The app checks GitHub for updates at launch and every 6 hours. A new version applies on the next launch.
 
 Settings are stored in `~/Library/Application Support/tinyasr-desktop/`.
 
@@ -99,6 +109,8 @@ Settings are stored in `~/Library/Application Support/tinyasr-desktop/`.
 
 ## Roadmap
 
+- [ ] Detect the spoken language automatically among installed languages, with manual selection available.
+- [ ] Import language packs manually on offline computers.
 - [ ] CLI for Windows and Linux
 - [ ] Desktop app for Windows
 - [ ] Desktop app for Linux (X11 first; Wayland restricts global keys and typing into other apps)
@@ -114,6 +126,8 @@ go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.18
 ./engine/build.sh   # builds the engine and downloads the models
 mygo build          # build/darwin-arm64/TinyASR Desktop.app
 ```
+
+To test an actual Arabic pack download and recognition engine startup in a temporary directory, run `TINYASR_TEST_DOWNLOAD=1 go test -run TestOfficialPack .` after building the engine.
 
 Without `-sign` the app is signed ad hoc, and macOS asks for permissions again after each rebuild.
 If you publish a fork, change `updates` in `mygo.json` to your own repository and key.
