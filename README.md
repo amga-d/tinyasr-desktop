@@ -7,6 +7,7 @@
 **Offline push-to-talk dictation for macOS and Linux. Hold a key, speak, release — the text is typed for you.**
 
 [![Release](https://img.shields.io/github/v/release/rmay1er/tinyasr-desktop?color=0A84FF)](https://github.com/rmay1er/tinyasr-desktop/releases/latest)
+[![Linux GNOME Wayland](https://img.shields.io/badge/Linux-GNOME%20Wayland-3584E4)](#linux)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-only-555555)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
@@ -19,21 +20,34 @@
 </div>
 
 An unofficial desktop app for [TinyASR](https://github.com/dkaraush/tinyasr).
-Speech is recognized on your Mac: audio never leaves it, no account needed.
+Speech recognition runs on your computer. Audio stays local and no account is needed.
+
+**[Linux setup](#linux)** · **[macOS setup](#macos-quick-install)** · **[Speech languages](#speech-languages)**
 
 <p align="center"><img src="docs/demo.gif" width="736" alt="Dictating into TextEdit with TinyASR Desktop"></p>
 
 ## Features
 
-- **Push-to-talk** from any app. Default key: right ⌘, any modifier combination can be assigned.
+- **Push-to-talk** from any app. Use Super+Alt+Space on Linux or right ⌘ on macOS by default.
 - **Three modes:** insert after release · live preview while you speak · type word by word.
-- **Languages:** Russian, English, Ukrainian.
+- **Speech languages** include English, Russian and Ukrainian out of the box. Install additional languages and regional variants on demand.
 - **CLI** to transcribe audio files, handy for AI agents.
 - **Silent updates** from GitHub releases.
 
 The interface follows the system language: Russian or English.
 
-## Quick install
+## Speech languages
+
+Open **Language → Manage** in the tray panel on Linux or the menu bar panel on macOS.
+
+1. Search by name or code, such as `Arabic`, `ar-EG` or `de`. Installed languages appear first.
+2. Choose **Install** to download a pack. The panel shows the download size and progress. You can cancel, or choose **Retry** after a failure. Retries start over.
+3. Choose **Use** or pick an installed language from the **Language** menu. The selection applies to the next recording and becomes the CLI default.
+4. To free space, switch to a different pack and choose **Remove**. Check the list of affected codes before confirming. For example, French and German share one download. The active pack and the built-in English, Russian and Ukrainian pack cannot be removed.
+
+The app verifies each downloaded archive against a pinned SHA-256 digest before unpacking it. Installed packs work offline and live in the `models/` folder inside the [settings directory](#privacy). If a selected pack goes missing, the app falls back to English on startup. An explicit CLI language request never downloads a pack automatically.
+
+## macOS quick install
 
 macOS 13 or later on Apple Silicon. One command in Terminal:
 
@@ -43,7 +57,7 @@ curl -fsSL https://github.com/rmay1er/tinyasr-desktop/releases/latest/download/i
 
 Then allow **Microphone** and **Accessibility** when the app asks.
 
-## Manual install
+## macOS manual install
 
 The app is not notarized by Apple, so macOS blocks files downloaded with a browser
 ("Apple could not verify…"). Remove the quarantine flag before opening them.
@@ -69,42 +83,45 @@ The app lives in the menu bar. Click its icon to choose the mode, language and k
 
 ## CLI
 
-On launch the app creates a `tinyasr` command:
+The Linux installer provides the `tinyasr` command. On macOS the app creates it at launch.
 
 ```bash
 tinyasr transcribe voice.m4a
 tinyasr transcribe interview.mp3 --lang en --json
+tinyasr transcribe speech.wav --lang ar-EG  # after installing Arabic
 cat note.wav | tinyasr transcribe -
 ```
 
 It works without the app running and without a network, so agents such as
 Claude Code or Codex can call it. See `tinyasr transcribe --help` for formats and exit codes.
 
-The link goes to the first directory writable without a password: `/opt/homebrew/bin`,
+On macOS the link goes to the first directory writable without a password: `/opt/homebrew/bin`,
 `/usr/local/bin`, otherwise `~/.local/bin` (add it to `PATH` if needed).
 An existing `tinyasr` of another program is never overwritten.
 
 ## Privacy
 
-Recognition is fully local. The only network requests are update checks to GitHub:
-at launch and every 6 hours. A new version applies on the next launch.
+Recognition is fully local. Installing a language downloads a model from [Telegram’s TinyASR repository on Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models). Builds with automatic updates enabled contact GitHub at launch and every 6 hours. A new version applies on the next launch.
 
-Settings are stored in `~/Library/Application Support/tinyasr-desktop/`.
+Settings and downloaded packs are stored under `$XDG_CONFIG_HOME/tinyasr-desktop/` (usually `~/.config/tinyasr-desktop/`) on Linux and `~/Library/Application Support/tinyasr-desktop/` on macOS.
 
 ## Limitations
 
 - Only text is restored to the clipboard after pasting.
-- A record shortcut can use ⌘ ⇧ ⌥ ⌃ fn and F1–F20 only.
+- On macOS a record shortcut can use ⌘ ⇧ ⌥ ⌃ fn and F1–F20 only.
 - The CLI reads the whole file into memory, so very long recordings need a lot of it.
 
 ## Linux
 
-For GNOME 48+ on Wayland. KDE Plasma 6 has the same system interfaces but is not tested yet.
-There is no Linux release yet: [build it from source](#build-from-source), then install it without root:
+The tested target is **GNOME 48+ on Wayland, x86-64**. KDE Plasma and Linux ARM64 are untested. Install GTK 4.14 or later and `wl-clipboard`. The transcription CLI also needs `ffmpeg`.
+
+There is no published Linux release for this branch yet. [Build from source](#build-from-source), then install without root:
 
 ```bash
 sh build/linux-amd64/install.sh
 ```
+
+Launch **TinyASR Desktop** from the applications menu after installation. GNOME uses the installed desktop entry to associate permissions and shortcuts with the app.
 
 On the first run the system asks two questions:
 
@@ -128,24 +145,30 @@ What differs from macOS:
 
 ## Roadmap
 
+- [ ] Detect the spoken language automatically among installed languages, with manual selection available.
+- [ ] Make `wl-clipboard` optional by supporting clipboard access directly on Linux.
+- [ ] Decode WAV files in the app so Linux users only need `ffmpeg` for other formats.
+- [ ] Import language packs manually on offline computers
 - [ ] CLI for Windows
 - [ ] Desktop app for Windows
 - [ ] Linux: releases, KDE Plasma, X11
 
 ## Build from source
 
-You need Go 1.27+, Rust (`cargo`), `git` and the Xcode Command Line Tools.
+Both platforms need Go 1.27.4+, Rust (`cargo`), `git`, `curl`, `gunzip` and a C compiler. On macOS install the Xcode Command Line Tools.
 
 ```bash
 go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.18
 ./engine/build.sh   # builds the engine and downloads the models
-mygo build          # build/darwin-arm64/TinyASR Desktop.app
+mygo build          # builds for the current platform
 ```
 
-On Linux you need Go, Rust, `git` and a C compiler; the result is in `build/linux-amd64/`.
+On x86-64 Linux, find the installer, DEB, RPM and archive in `build/linux-amd64/`. On Apple Silicon, the app is in `build/darwin-arm64/`.
 Tests: `go test ./...`, and `./e2e/run.sh` for the whole app in a separate headless GNOME session.
 
-Without `-sign` the app is signed ad hoc, and macOS asks for permissions again after each rebuild.
+To test an actual Arabic pack download and recognition engine startup in a temporary directory, run `TINYASR_TEST_DOWNLOAD=1 go test -run TestOfficialPack .` after building the engine.
+
+On macOS, without `-sign` the app is signed ad hoc, and macOS asks for permissions again after each rebuild.
 If you publish a fork, change `updates` in `mygo.json` to your own repository and key.
 
 ## License

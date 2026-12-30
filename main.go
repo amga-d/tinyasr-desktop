@@ -16,6 +16,7 @@ import (
 	"tinyasr-desktop/internal/config"
 	"tinyasr-desktop/internal/hotkey"
 	"tinyasr-desktop/internal/i18n"
+	"tinyasr-desktop/internal/models"
 )
 
 type app struct {
@@ -56,6 +57,7 @@ func main() {
 	if !slices.Contains(modeCodes, cfg.Mode) {
 		cfg.Mode = config.ModeNormal
 	}
+	cfg.Lang = models.AvailableOrEnglish(dir, cfg.Lang)
 	engine, err := engineDir()
 	if err != nil {
 		log.Fatal(err)

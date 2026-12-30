@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"tinyasr-desktop/internal/config"
 	"tinyasr-desktop/internal/i18n"
+	"tinyasr-desktop/internal/models"
 )
 
 // Session — одно распознавание: Push во время записи, затем Finish или Abort.
@@ -33,13 +35,20 @@ type Session struct {
 // Если live не nil, включается потоковый режим: live получает из другой горутины
 // весь черновой текст, конец которого ещё может меняться.
 func Start(dir, lang string, live func(draft string)) (*Session, error) {
+	userDir, err := config.Dir()
+	if err != nil && !models.Bundled(lang) {
+		return nil, err
+	}
+	if !models.Installed(userDir, lang) {
+		return nil, fmt.Errorf("language %q is not installed. Open Language → Manage in TinyASR Desktop", lang)
+	}
 	s := &Session{
 		chunks: make(chan []byte, 8192),
 		fed:    make(chan struct{}),
 		read:   make(chan struct{}),
 	}
 	args := []string{
-		filepath.Join(dir, "models", "en-ru-uk.tzf"),
+		models.Path(dir, userDir, lang),
 		filepath.Join(dir, "models", "silero_vad.onnx"),
 		lang,
 	}
@@ -82,6 +91,7 @@ type Word struct {
 	Text  string  `json:"text"`
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
+	Join  bool    `json:"join,omitempty"`
 }
 
 // event — событие потокового режима.
@@ -92,16 +102,20 @@ type event struct {
 	Tail  []Word `json:"tail"`  // partial
 }
 
-func texts(dst []string, words []Word) []string {
-	for _, w := range words {
-		dst = append(dst, w.Text)
+func transcript(words []Word) string {
+	var b strings.Builder
+	for i, w := range words {
+		if i > 0 && !w.Join {
+			b.WriteByte(' ')
+		}
+		b.WriteString(w.Text)
 	}
-	return dst
+	return b.String()
 }
 
 func (s *Session) collect(r io.Reader, live func(string)) {
 	defer close(s.read)
-	var committed, pending []string
+	var committed, pending []Word
 	sc := bufio.NewScanner(r)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
@@ -113,15 +127,14 @@ func (s *Session) collect(r io.Reader, live func(string)) {
 			for _, e := range batch {
 				switch e.Type {
 				case "commit":
-					committed, pending = texts(committed, e.Words), nil
+					committed, pending = append(committed, e.Words...), nil
 				case "replace":
-					committed, pending = texts(nil, e.Words), nil
+					committed, pending = e.Words, nil
 				case "partial":
-					pending = texts(texts(nil, e.Open), e.Tail)
+					pending = append(e.Open, e.Tail...)
 				}
 			}
-			all := append(append([]string{}, committed...), pending...)
-			live(strings.Join(all, " "))
+			live(transcript(append(committed, pending...)))
 			continue
 		}
 		var line []Word
@@ -155,7 +168,7 @@ func (s *Session) Finish() (string, error) {
 	if err := s.cmd.Wait(); err != nil {
 		return "", fmt.Errorf("tasr-bin: %w: %s", err, strings.TrimSpace(s.errOut.String()))
 	}
-	return strings.Join(texts(nil, s.words), " "), s.readErr
+	return transcript(s.words), s.readErr
 }
 
 // Words — слова чистового прохода; вызывать после Finish.

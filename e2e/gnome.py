@@ -240,6 +240,12 @@ def inside():
         if not (left <= x <= left + width and 0 < top - 32 < 20):
             fail("the panel is not under its button")
         step("one click opens the panel under the button")
+        mouse(left + 162, top + 127)  # Manage
+        wait("the language manager", lambda: json.loads(shell(frame))[3] > height + 30, 5)
+        shot("languages")
+        mouse(left + 267, top + 76)  # Done
+        wait("the settings panel", lambda: json.loads(shell(frame))[3] == height, 5)
+        step("the language manager opens and returns to settings")
         mouse(left + width - 50, top + 137)
         time.sleep(1)
         shot("menu")

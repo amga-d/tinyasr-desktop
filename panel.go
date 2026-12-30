@@ -13,6 +13,7 @@ import (
 
 	"tinyasr-desktop/internal/config"
 	"tinyasr-desktop/internal/i18n"
+	"tinyasr-desktop/internal/models"
 )
 
 const (
@@ -23,8 +24,8 @@ const (
 )
 
 var (
-	langCodes = []string{"ru", "en", "uk"}
-	langNames = map[string]string{"ru": "Русский", "en": "English", "uk": "Українська"}
+	langCodes = languageCodes()
+	langNames = models.Languages
 
 	trayIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 7.5v3M5.5 5v8M9 2.5v13M12.5 5.5v7M16 7.5v3"/></svg>`))
 	powerIcon   = lineIcon(`<path d="M9 2.5v6M5.3 4.8a6 6 0 1 0 7.4 0"/>`)
@@ -75,6 +76,7 @@ type panel struct {
 	capturing *ui.Signal[bool]
 	mode      *ui.Signal[int]
 	lang      *ui.Signal[string]
+	languages languageManager
 	last      *ui.Signal[string]
 	trigger   *ui.Signal[string] // Linux: сочетание, назначенное системой
 	paste     *ui.Signal[string] // Linux: чем вставлять
@@ -101,6 +103,7 @@ func newPanel(cfg config.Config) *panel {
 		capturing: ui.NewSignal(false),
 		mode:      ui.NewSignal(mode),
 		lang:      ui.NewSignal(cfg.Lang),
+		languages: newLanguageManager(),
 		last:      ui.NewSignal(""),
 		trigger:   ui.NewSignal(""),
 		paste:     ui.NewSignal(cfg.Paste),
@@ -182,16 +185,19 @@ func iconBtn(icon *ui.SVG, name string, click func()) {
 func (a *app) choice(name string, value *ui.Signal[string], codes []string, names map[string]string) {
 	p := a.panel
 	click := func() {
-		items := make([]*mygo.MenuItem, len(codes))
-		for i, code := range codes {
-			items[i] = &mygo.MenuItem{
+		items := make([]*mygo.MenuItem, 0, len(codes))
+		for _, code := range codes {
+			if value == p.lang && !models.Installed(a.dir, code) {
+				continue
+			}
+			items = append(items, &mygo.MenuItem{
 				Label:   names[code],
 				Type:    mygo.MenuItemRadio,
 				Checked: value.Peek() == code,
 				Click: func(*mygo.MenuItem, *mygo.Window) {
 					mygo.RunOnMain(func() { value.Set(code) })
 				},
-			}
+			})
 		}
 		menu, win := mygo.NewMenu(items), p.win
 		// Popup ждёт закрытия меню, поэтому не из обработчика клика.
@@ -203,7 +209,13 @@ func (a *app) choice(name string, value *ui.Signal[string], codes []string, name
 		})
 	}
 	ui.ButtonBase().Label(name).Style(picker).OnClick(click).Children(func() {
-		ui.Text(func() string { return names[value.Get()] })
+		ui.Text(func() string {
+			code := value.Get()
+			if value == p.lang && len([]rune(names[code])) > 13 {
+				return code
+			}
+			return names[code]
+		})
 		ui.Icon(downIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 	})
 }
@@ -251,6 +263,10 @@ func (a *app) panelView() {
 	})
 	// Esc при назначении клавиши отменяет назначение, а не закрывает панель.
 	ui.Shortcut(0, ui.KeyEscape, func() {
+		if p.languages.open.Peek() {
+			p.languages.close()
+			return
+		}
 		if !p.capturing.Peek() && time.Since(p.captured) > 300*time.Millisecond && p.win != nil {
 			p.win.Close()
 		}
@@ -263,63 +279,69 @@ func (a *app) panelView() {
 		return s.Of(box, p.background())
 	})).Children(func() {
 		p.header()
-		ui.Segmented(p.mode, modeNames()...).
-			FillEqually().Label(i18n.T("Режим", "Mode"))
+		ui.Show(p.languages.open, a.languageView, a.settingsView)
+	})
+	a.fitPanel(content)
+}
+
+func (a *app) settingsView() {
+	p := a.panel
+	ui.Segmented(p.mode, modeNames()...).
+		FillEqually().Label(i18n.T("Режим", "Mode"))
+	ui.Column().Style(card).Children(func() {
+		ui.Row().Style(setting).Children(func() {
+			ui.Text(i18n.T("Язык", "Language")).Style(label)
+			ui.Button(i18n.T("Ещё", "Manage")).OnClick(func() { p.languages.open.Set(true) })
+			a.choice(i18n.T("Язык", "Language"), p.lang, langCodes, langNames)
+		})
+		ui.Divider()
+		ui.Row().Style(setting).Children(func() {
+			ui.Text(i18n.T("Клавиши записи", "Record keys")).Style(label)
+			a.shortcut()
+		})
+		a.platformSettings()
+	})
+	ui.Show(func() bool { return p.last.Get() != "" }, func() {
 		ui.Column().Style(card).Children(func() {
 			ui.Row().Style(setting).Children(func() {
-				ui.Text(i18n.T("Язык", "Language")).Style(label)
-				a.choice(i18n.T("Язык", "Language"), p.lang, langCodes, langNames)
-			})
-			ui.Divider()
-			ui.Row().Style(setting).Children(func() {
-				ui.Text(i18n.T("Клавиши записи", "Record keys")).Style(label)
-				a.shortcut()
-			})
-			a.platformSettings()
-		})
-		ui.Show(func() bool { return p.last.Get() != "" }, func() {
-			ui.Column().Style(card).Children(func() {
-				ui.Row().Style(setting).Children(func() {
-					ui.Text(func() string {
-						if r := []rune(p.last.Get()); len(r) > lastRunes {
-							return string(r[:lastRunes]) + "…"
-						}
-						return p.last.Get()
-					}).Style(label)
-					iconBtn(copyIcon, i18n.T("Копировать", "Copy"), func() { mygo.Clipboard.WriteText(p.last.Peek()) })
-				})
-			})
-		})
-		ui.Row().Style(s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return p.update.Get() == "" }, func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-					ui.Text(func() string {
-						if n := p.note.Get(); n != "" {
-							return n
-						}
-						return "tinyasr-desktop v" + mygo.App.Version()
-					}).Style(version)
-					check := i18n.T("Проверить обновления", "Check for updates")
-					ui.ButtonBase().Label(check).Tooltip(check).Style(repoLink, s.Width(18), s.Height(18)).OnClick(p.checkNow).Children(func() {
-						ui.Icon(refreshIcon).Style(s.Width(10), s.Height(10))
-					})
-				})
-			})
-			ui.Show(func() bool { return p.update.Get() != "" }, func() {
-				restart := func() { mygo.App.Relaunch() }
-				ui.ButtonBase().Style(updateLink).OnClick(restart).Children(func() {
-					ui.Text(func() string {
-						return i18n.T("↻ Обновить до v", "↻ Update to v") + p.update.Get() +
-							i18n.T(" и перезапустить", " and restart")
-					})
-				})
-			})
-			ui.Box().Style(grow)
-			click := func() { go mygo.Shell.OpenExternal(repoURL) }
-			ui.ButtonBase().Label(i18n.T("Репозиторий на GitHub", "GitHub repository")).Tooltip(i18n.T("Открыть на GitHub", "Open on GitHub")).Style(repoLink).OnClick(click).Children(func() {
-				ui.Icon(githubIcon).Style(s.Width(14), s.Height(14))
+				ui.Text(func() string {
+					if r := []rune(p.last.Get()); len(r) > lastRunes {
+						return string(r[:lastRunes]) + "…"
+					}
+					return p.last.Get()
+				}).Style(label)
+				iconBtn(copyIcon, i18n.T("Копировать", "Copy"), func() { mygo.Clipboard.WriteText(p.last.Peek()) })
 			})
 		})
 	})
-	a.fitPanel(content)
+	ui.Row().Style(s.Align(s.Center)).Children(func() {
+		ui.Show(func() bool { return p.update.Get() == "" }, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+				ui.Text(func() string {
+					if n := p.note.Get(); n != "" {
+						return n
+					}
+					return "tinyasr-desktop v" + mygo.App.Version()
+				}).Style(version)
+				check := i18n.T("Проверить обновления", "Check for updates")
+				ui.ButtonBase().Label(check).Tooltip(check).Style(repoLink, s.Width(18), s.Height(18)).OnClick(p.checkNow).Children(func() {
+					ui.Icon(refreshIcon).Style(s.Width(10), s.Height(10))
+				})
+			})
+		})
+		ui.Show(func() bool { return p.update.Get() != "" }, func() {
+			restart := func() { mygo.App.Relaunch() }
+			ui.ButtonBase().Style(updateLink).OnClick(restart).Children(func() {
+				ui.Text(func() string {
+					return i18n.T("↻ Обновить до v", "↻ Update to v") + p.update.Get() +
+						i18n.T(" и перезапустить", " and restart")
+				})
+			})
+		})
+		ui.Box().Style(grow)
+		click := func() { go mygo.Shell.OpenExternal(repoURL) }
+		ui.ButtonBase().Label(i18n.T("Репозиторий на GitHub", "GitHub repository")).Tooltip(i18n.T("Открыть на GitHub", "Open on GitHub")).Style(repoLink).OnClick(click).Children(func() {
+			ui.Icon(githubIcon).Style(s.Width(14), s.Height(14))
+		})
+	})
 }
