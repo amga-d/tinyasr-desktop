@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -29,6 +30,10 @@ type app struct {
 	pastes chan string
 	tray   *mygo.Tray
 	over   *overlay
+
+	// updates — новое положение переключателя, autoUpdates — текущее.
+	updates     chan bool
+	autoUpdates atomic.Bool
 
 	soundStart, soundStop string
 
@@ -62,7 +67,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), pastes: make(chan string, 1), panel: newPanel(cfg)}
+	a := &app{engine: engine, dir: dir, cfg: cfg, keys: hotkey.New(cfg.Keys), langs: make(chan string, 1), modes: make(chan string, 1), pastes: make(chan string, 1), updates: make(chan bool, 1), panel: newPanel(cfg)}
+	a.autoUpdates.Store(!cfg.NoUpdates)
 	if !a.prepare() {
 		return
 	}
@@ -91,9 +97,11 @@ func main() {
 		linkCommand()
 		// Окон у приложения нет: без этого обновлённую версию сочтут неудачной.
 		mygo.Updater.ConfirmStart()
-		go autoUpdate(func(v string) {
-			mygo.RunOnMain(func() { a.panel.update.Set(v) })
-		})
+		if mygo.Updater.Enabled() {
+			go autoUpdate(&a.autoUpdates, func(v string) {
+				mygo.RunOnMain(func() { a.panel.update.Set(v) })
+			})
+		}
 		go a.listen(firstRun)
 		// Клик по приложению, которое уже запущено: без этого ничего не видно.
 		mygo.App.OnActivate(func(bool) { a.showPanel() })
@@ -131,6 +139,34 @@ func (a *app) buildTray() error {
 	tray.SetAccessibilityLabel("TinyASR Desktop")
 	a.setupTray()
 	return nil
+}
+
+// menuItems — общие пункты меню значка. Автообновления здесь, а не в панели:
+// их меняют один раз.
+func (a *app) menuItems() []*mygo.MenuItem {
+	var items []*mygo.MenuItem
+	// Пакеты .deb и .rpm сами не обновляются.
+	if mygo.Updater.Enabled() {
+		items = append(items,
+			a.autoUpdatesItem(i18n.T("Автообновление", "Automatic updates")),
+			&mygo.MenuItem{Label: i18n.T("Проверить обновления", "Check for updates"), Click: func(*mygo.MenuItem, *mygo.Window) {
+				mygo.RunOnMain(func() {
+					a.showPanel() // ответ виден в панели
+					a.panel.checkNow()
+				})
+			}},
+			&mygo.MenuItem{Type: mygo.MenuItemSeparator})
+	}
+	return append(items,
+		&mygo.MenuItem{Label: i18n.T("Выход", "Quit"), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }})
+}
+
+func (a *app) setAutoUpdates(on bool) {
+	a.autoUpdates.Store(on)
+	go func() { a.updates <- on }()
+	if on {
+		mygo.RunOnMain(a.panel.checkNow)
+	}
 }
 
 // status красит значок и пишет в панели, что не так.
